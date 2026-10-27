@@ -24,6 +24,10 @@ public class Batch {
     @JoinColumn(name = "medicine_id", nullable = false)
     private Medicine medicine;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "warehouse_id", nullable = false)
+    private Warehouse warehouse;
+
     @Column(name = "batch_number", nullable = false, length = 100)
     private String batchNumber;
 
@@ -39,8 +43,9 @@ public class Batch {
     protected Batch() {
     }
 
-    public Batch(Medicine medicine, String batchNumber, LocalDate expiryDate, int quantity) {
+    public Batch(Medicine medicine, Warehouse warehouse, String batchNumber, LocalDate expiryDate, int quantity) {
         this.medicine = medicine;
+        this.warehouse = warehouse;
         this.batchNumber = batchNumber;
         this.expiryDate = expiryDate;
         this.quantity = quantity;
@@ -48,6 +53,7 @@ public class Batch {
 
     public Long getId() { return id; }
     public Medicine getMedicine() { return medicine; }
+    public Warehouse getWarehouse() { return warehouse; }
     public String getBatchNumber() { return batchNumber; }
     public LocalDate getExpiryDate() { return expiryDate; }
     public int getQuantity() { return quantity; }

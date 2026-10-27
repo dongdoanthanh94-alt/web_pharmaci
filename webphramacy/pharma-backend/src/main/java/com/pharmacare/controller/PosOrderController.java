@@ -23,7 +23,7 @@ public class PosOrderController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('PHARMACIST', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('SALES_STAFF', 'PHARMACIST', 'ADMIN')")
     public PosOrderResponse create(@Valid @RequestBody PosOrderRequest request) {
         return posOrderService.placeOrder(request);
     }

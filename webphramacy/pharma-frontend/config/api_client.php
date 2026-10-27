@@ -9,7 +9,12 @@ require_once __DIR__ . '/config.php';
  * @throws RuntimeException when cURL is unavailable or the API request fails.
  * @return array{status:int, body:array<mixed>|string|null}
  */
-function pharmacy_api_request(string $method, string $path, ?array $payload = null): array
+function pharmacy_api_request(
+    string $method,
+    string $path,
+    ?array $payload = null,
+    bool $includeAuthorization = true
+): array
 {
     if (!function_exists('curl_init')) {
         throw new RuntimeException('PHP cURL extension is required to call the PharmaCare API.');
@@ -20,7 +25,7 @@ function pharmacy_api_request(string $method, string $path, ?array $payload = nu
     if ($payload !== null) {
         $headers[] = 'Content-Type: application/json';
     }
-    if (!empty($_SESSION['access_token'])) {
+    if ($includeAuthorization && !empty($_SESSION['access_token'])) {
         $headers[] = 'Authorization: Bearer ' . $_SESSION['access_token'];
     }
 

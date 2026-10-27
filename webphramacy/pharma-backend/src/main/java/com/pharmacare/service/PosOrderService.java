@@ -56,7 +56,8 @@ public class PosOrderService {
 
             OrderItem item = new OrderItem(medicine, requestedItem.quantity(), medicine.getSalePrice());
             order.addItem(item);
-            List<BatchAllocation> allocations = allocateFefo(medicine.getId(), requestedItem.quantity(), item);
+            List<BatchAllocation> allocations = allocateFefo(
+                    request.warehouseId(), medicine.getId(), requestedItem.quantity(), item);
             subtotal = subtotal.add(medicine.getSalePrice()
                     .multiply(BigDecimal.valueOf(requestedItem.quantity())));
             results.add(new ItemResult(medicine.getId(), medicine.getName(), requestedItem.quantity(),
@@ -76,12 +77,13 @@ public class PosOrderService {
                 savedOrder.getCreatedAt(), List.copyOf(results));
     }
 
-    private List<BatchAllocation> allocateFefo(Long medicineId, int requestedQuantity, OrderItem item) {
+    private List<BatchAllocation> allocateFefo(Long warehouseId, Long medicineId,
+                                               int requestedQuantity, OrderItem item) {
         List<BatchAllocation> allocations = new ArrayList<>();
         int remaining = requestedQuantity;
         LocalDate today = LocalDate.now();
 
-        for (var candidate : batchRepository.findAvailableBatchesFefo(medicineId, today)) {
+        for (var candidate : batchRepository.findAvailableBatchesFefo(medicineId, warehouseId, today)) {
             if (remaining == 0) break;
             var batch = batchRepository.findByIdForUpdate(candidate.getId())
                     .orElseThrow(() -> new IllegalStateException(

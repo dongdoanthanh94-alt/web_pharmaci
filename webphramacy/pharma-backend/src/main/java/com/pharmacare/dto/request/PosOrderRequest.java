@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 public record PosOrderRequest(
+        @NotNull Long warehouseId,
         @Size(max = 150) String customerName,
         @NotBlank @Pattern(regexp = "CASH|BANK_TRANSFER") String paymentMethod,
         @NotEmpty List<@Valid Item> items,

@@ -1,5 +1,5 @@
 <?php
 declare(strict_types=1);
 
-header('Location: index.php?view=pos', true, 302);
+header('Location: pos/dashboard.php', true, 302);
 exit;

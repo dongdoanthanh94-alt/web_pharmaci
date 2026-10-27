@@ -27,6 +27,10 @@ app:
   jwt:
     secret: ${JWT_SECRET}
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:900}
+  auth:
+    expose-otp: ${APP_AUTH_EXPOSE_OTP:false}
+  encryption:
+    master-key: ${APP_ENCRYPTION_MASTER_KEY:}
 
 springdoc:
   swagger-ui:

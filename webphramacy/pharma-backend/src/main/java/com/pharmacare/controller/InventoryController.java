@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -26,19 +27,20 @@ public class InventoryController {
     }
 
     @GetMapping("/batches")
-    @PreAuthorize("hasAnyRole('WAREHOUSE', 'PHARMACIST', 'ADMIN')")
-    public List<FEFOBatchAllocationResponse> listBatches() {
-        return inventoryService.listAllAvailableBatches();
+    @PreAuthorize("hasAnyRole('SALES_STAFF', 'PHARMACIST', 'ADMIN')")
+    public List<FEFOBatchAllocationResponse> listBatches(@RequestParam Long warehouseId) {
+        return inventoryService.listAllAvailableBatches(warehouseId);
     }
 
     @GetMapping("/medicines/{medicineId}/batches")
-    @PreAuthorize("hasAnyRole('WAREHOUSE', 'PHARMACIST', 'ADMIN')")
-    public List<FEFOBatchAllocationResponse> listMedicineBatches(@PathVariable Long medicineId) {
-        return inventoryService.listAvailableBatches(medicineId);
+    @PreAuthorize("hasAnyRole('SALES_STAFF', 'PHARMACIST', 'ADMIN')")
+    public List<FEFOBatchAllocationResponse> listMedicineBatches(@PathVariable Long medicineId,
+                                                                 @RequestParam Long warehouseId) {
+        return inventoryService.listAvailableBatches(warehouseId, medicineId);
     }
 
     @PostMapping("/receipts")
-    @PreAuthorize("hasAnyRole('WAREHOUSE', 'ADMIN')")
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public FEFOBatchAllocationResponse receive(@Valid @RequestBody StockReceiptRequest request) {
         return inventoryService.receive(request);

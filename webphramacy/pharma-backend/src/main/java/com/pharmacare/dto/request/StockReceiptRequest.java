@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Positive;
 import java.time.LocalDate;
 
 public record StockReceiptRequest(
+        @NotNull Long warehouseId,
         @NotNull Long medicineId,
         @NotBlank String batchNumber,
         @NotNull @Future LocalDate expiryDate,

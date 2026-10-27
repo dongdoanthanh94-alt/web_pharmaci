@@ -15,10 +15,12 @@ public interface BatchRepository extends JpaRepository<Batch, Long> {
     @Query("""
             select b from Batch b
             join fetch b.medicine m
-            where m.id = :medicineId and b.quantity > 0 and b.expiryDate >= :today
+            where m.id = :medicineId and b.warehouse.id = :warehouseId
+                and b.quantity > 0 and b.expiryDate >= :today
             order by b.expiryDate asc, b.id asc
             """)
     List<Batch> findAvailableBatchesFefo(@Param("medicineId") Long medicineId,
+                                         @Param("warehouseId") Long warehouseId,
                                          @Param("today") LocalDate today);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -32,8 +34,18 @@ public interface BatchRepository extends JpaRepository<Batch, Long> {
     @Query("""
             select b from Batch b
             join fetch b.medicine m
-            where b.quantity > 0 and b.expiryDate >= :today
+            where b.warehouse.id = :warehouseId and b.quantity > 0 and b.expiryDate >= :today
             order by b.expiryDate asc, b.id asc
             """)
-    List<Batch> findAllAvailableFefo(@Param("today") LocalDate today);
+    List<Batch> findAllAvailableFefo(@Param("warehouseId") Long warehouseId,
+                                     @Param("today") LocalDate today);
+
+    @Query("""
+            select b from Batch b join fetch b.medicine m
+            where b.warehouse.id = :warehouseId
+            order by b.expiryDate asc, b.id asc
+            """)
+    List<Batch> findAllByWarehouseFefo(@Param("warehouseId") Long warehouseId);
+
+    boolean existsByWarehouse_IdAndMedicine_IdAndBatchNumber(Long warehouseId, Long medicineId, String batchNumber);
 }

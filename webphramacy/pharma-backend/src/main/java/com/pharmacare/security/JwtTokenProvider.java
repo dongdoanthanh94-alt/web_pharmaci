@@ -40,6 +40,10 @@ public class JwtTokenProvider {
                 .compact();
     }
 
+    public long getExpirationSeconds() {
+        return expirationSeconds;
+    }
+
     public Claims parseClaims(String token) {
         return Jwts.parser().verifyWith(signingKey).build()
                 .parseSignedClaims(token).getPayload();
