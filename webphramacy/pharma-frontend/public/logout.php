@@ -1,31 +1,19 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/../config/config.php';
+require_once __DIR__ . '/../../../includes/auth_helper.php';
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    http_response_code(405);
-    header('Allow: POST');
-    exit;
-}
-
-$csrfToken = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($_POST['csrf_token'] ?? '');
-if (!is_string($csrfToken) || !hash_equals($_SESSION['csrf_token'], $csrfToken)) {
-    http_response_code(403);
-    exit;
+$user = getCurrentUser();
+if ($user) {
+    logActivity('LOGOUT', 'AUTH', (string)$user['id'], "Người dùng {$user['full_name']} đăng xuất khỏi hệ thống");
 }
 
 $_SESSION = [];
 if (ini_get('session.use_cookies')) {
-    $cookie = session_get_cookie_params();
-    setcookie(session_name(), '', [
-        'expires' => time() - 42000,
-        'path' => $cookie['path'],
-        'domain' => $cookie['domain'],
-        'secure' => $cookie['secure'],
-        'httponly' => $cookie['httponly'],
-        'samesite' => $cookie['samesite'] ?? 'Lax',
-    ]);
+    $params = session_get_cookie_params();
+    setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
 }
 session_destroy();
-http_response_code(204);
+
+header('Location: login.php');
+exit;

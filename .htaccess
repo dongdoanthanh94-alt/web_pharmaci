@@ -1,0 +1,16 @@
+# Thiết lập mã hóa UTF-8 mặc định cho toàn bộ website
+AddDefaultCharset UTF-8
+
+<IfModule mod_mime.c>
+    AddCharset UTF-8 .html .php .css .js .json .xml
+</IfModule>
+
+<IfModule mod_php.c>
+    php_value default_charset "UTF-8"
+</IfModule>
+<IfModule mod_php7.c>
+    php_value default_charset "UTF-8"
+</IfModule>
+<IfModule mod_php8.c>
+    php_value default_charset "UTF-8"
+</IfModule>

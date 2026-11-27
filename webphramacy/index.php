@@ -1,11 +1,13 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/pharma-frontend/config/config.php';
+header('Content-Type: text/html; charset=utf-8');
+
+require_once __DIR__ . '/../includes/auth_helper.php';
 
 $requestedView = (string) ($_GET['view'] ?? 'home');
 $knownViews = [
-    'home', 'prescription', 'reminder', 'chat', 'orders', 'wiki', 'cart-view',
+    'home', 'prescription', 'reminder', 'orders', 'wiki', 'cart-view',
     'pharmacist-pos', 'warehouse-fefo', 'warehouse-manager', 'admin', 'reports', 'inventory',
 ];
 if (!in_array($requestedView, $knownViews, true)) {
@@ -14,34 +16,151 @@ if (!in_array($requestedView, $knownViews, true)) {
 $viewRoles = [
     'admin' => ['ADMIN'],
     'reports' => ['ADMIN'],
-    'pharmacist-pos' => ['SALES_STAFF', 'PHARMACIST', 'ADMIN'],
-    'prescription' => ['CUSTOMER', 'SALES_STAFF', 'PHARMACIST', 'ADMIN'],
-    'reminder' => ['CUSTOMER'],
-    'orders' => ['CUSTOMER', 'SALES_STAFF', 'PHARMACIST', 'ADMIN'],
-    'warehouse-fefo' => ['SALES_STAFF', 'PHARMACIST', 'WAREHOUSE', 'ADMIN'],
+    'pharmacist-pos' => ['SALES_STAFF', 'STAFF', 'PHARMACIST', 'ADMIN'],
+    'prescription' => ['CUSTOMER', 'SALES_STAFF', 'STAFF', 'PHARMACIST', 'ADMIN'],
+    'reminder' => ['CUSTOMER', 'STAFF', 'SALES_STAFF', 'PHARMACIST', 'ADMIN'],
+    'orders' => ['CUSTOMER', 'SALES_STAFF', 'STAFF', 'PHARMACIST', 'ADMIN'],
+    'warehouse-fefo' => ['SALES_STAFF', 'STAFF', 'PHARMACIST', 'WAREHOUSE', 'ADMIN'],
     'warehouse-manager' => ['PHARMACIST', 'ADMIN'],
-    'inventory' => ['SALES_STAFF', 'PHARMACIST', 'WAREHOUSE', 'ADMIN'],
+    'inventory' => ['SALES_STAFF', 'STAFF', 'PHARMACIST', 'WAREHOUSE', 'ADMIN'],
 ];
 if (isset($viewRoles[$requestedView])) {
-    if (empty($_SESSION['access_token'])) {
+    if (empty($_SESSION['access_token']) && empty($_SESSION['user_id'])) {
         header('Location: pharma-frontend/public/login.php', true, 302);
         exit;
     }
-    if (!array_intersect($viewRoles[$requestedView], $_SESSION['roles'] ?? [])) {
+    $curRoles = $_SESSION['roles'] ?? [];
+    if (!array_intersect($viewRoles[$requestedView], $curRoles)) {
         http_response_code(403);
         exit('Bạn không có quyền truy cập trang này.');
     }
 }
 
-$apiBaseUrl = getenv('BACKEND_API_URL') ?: (getenv('PHARMACY_API_URL') ?: 'http://localhost:8080/api');
+// Tải dữ liệu thời gian thực trực tiếp từ MySQL database
+$db = getDBConnection();
+
+// Đồng bộ họ tên và thông tin người dùng từ MySQL để đảm bảo chuẩn UTF-8
+if (!empty($_SESSION['user_id'])) {
+    try {
+        $syncStmt = $db->prepare('SELECT full_name, email, phone FROM users WHERE id = ? LIMIT 1');
+        $syncStmt->execute([(int)$_SESSION['user_id']]);
+        if ($syncRow = $syncStmt->fetch()) {
+            $_SESSION['full_name'] = $syncRow['full_name'];
+            $_SESSION['email'] = $syncRow['email'];
+            $_SESSION['phone'] = $syncRow['phone'];
+        }
+    } catch (\Throwable $e) {}
+}
+
+$apiBaseUrl = '../api';
 $authSession = [
     'accessToken' => $_SESSION['access_token'] ?? null,
+    'userId' => $_SESSION['user_id'] ?? null,
+    'username' => $_SESSION['username'] ?? null,
     'fullName' => $_SESSION['full_name'] ?? null,
-    'roles' => $_SESSION['roles'] ?? [],
-    'csrfToken' => $_SESSION['csrf_token'],
+    'roles' => $_SESSION['roles'] ?? ['CUSTOMER'],
+    'csrfToken' => $_SESSION['csrf_token'] ?? '',
     'initialView' => $requestedView,
 ];
 $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm & Uy tín';
+
+$medsStmt = $db->query('
+    SELECT m.id, m.name, m.active_ingredient AS ingredient,
+    m.strength, m.dosage_form,
+           CASE WHEN m.requires_prescription = 1 THEN "Rx" ELSE "OTC" END AS type,
+           CAST(m.sale_price AS UNSIGNED) AS price, m.unit, m.description AS `desc`,
+           m.image, m.barcode, m.code,
+           COALESCE(SUM(i.quantity), 0) AS stock,
+           COALESCE(MIN(i.batch_number), "PAR-2601-A") AS batch,
+           COALESCE(DATE_FORMAT(MIN(i.expiry_date), "%d/%m/%Y"), "15/12/2026") AS expiry,
+           CASE WHEN m.status = "ACTIVE" THEN true ELSE false END AS active
+    FROM medicines m
+    LEFT JOIN inventory i ON m.id = i.medicine_id
+    GROUP BY m.id
+    ORDER BY m.id ASC
+');
+$dbMedicines = $medsStmt->fetchAll();
+
+$ordersStmt = $db->query('
+    SELECT o.id, o.order_code,
+           COALESCE(c.full_name, "Khách lẻ") AS customerName,
+           COALESCE(c.phone, "") AS phone,
+           CAST(o.final_amount AS UNSIGNED) AS total,
+           o.payment_method AS payment,
+           o.order_status AS status,
+           DATE_FORMAT(o.order_date, "%H:%i Hôm nay") AS time,
+           COALESCE(o.shipping_address, "Nhận tại quầy") AS address,
+           COALESCE((SELECT GROUP_CONCAT(CONCAT(m.name, " x ", od.quantity) SEPARATOR ", ") FROM order_details od JOIN medicines m ON od.medicine_id = m.id WHERE od.order_id = o.id), "Sản phẩm thuốc") AS items
+    FROM orders o
+    LEFT JOIN customers c ON o.customer_id = c.id
+    ORDER BY o.id DESC
+');
+$dbOrders = $ordersStmt->fetchAll();
+
+$rxStmt = $db->query('
+    SELECT p.id, p.customer_name AS customerName, p.phone, p.status,
+           DATE_FORMAT(p.created_at, "%H:%i Hôm nay") AS createdAt,
+           COALESCE(p.symptoms_note, "") AS note,
+           COALESCE(p.image_path, "img/Decolgen.jpg") AS image,
+           SHA2(CONCAT(p.id, p.customer_name, p.phone), 256) AS cipherHash
+    FROM prescriptions p
+    ORDER BY p.id DESC
+');
+$dbPrescriptions = $rxStmt->fetchAll();
+
+$remStmt = $db->query('
+    SELECT r.id, r.session_time AS session, r.reminder_time AS time,
+           r.medicine_name AS name, r.dosage AS dose,
+           CASE WHEN r.is_taken = 1 THEN true ELSE false END AS taken
+    FROM reminders r
+    ORDER BY r.reminder_time ASC
+');
+$dbReminders = $remStmt->fetchAll();
+
+$logStmt = $db->query('
+    SELECT DATE_FORMAT(a.created_at, "%H:%i:%s") AS time,
+           a.action AS event,
+           COALESCE(u.full_name, "Hệ thống") AS user,
+           COALESCE(a.details, "") AS detail
+    FROM activity_logs a
+    LEFT JOIN users u ON a.user_id = u.id
+    ORDER BY a.id DESC
+    LIMIT 30
+');
+$dbLogs = $logStmt->fetchAll();
+
+$usersStmt = $db->query('
+    SELECT u.id, u.username, u.phone, u.full_name AS fullName, u.email,
+           COALESCE((SELECT r.code FROM roles r JOIN user_roles ur ON r.id = ur.role_id WHERE ur.user_id = u.id LIMIT 1), "CUSTOMER") AS role,
+           u.status, DATE_FORMAT(u.created_at, "%d/%m/%Y") AS createdAt
+    FROM users u
+    ORDER BY u.id ASC
+');
+$dbUsers = $usersStmt->fetchAll();
+
+$invStmt = $db->query('
+    SELECT i.*, m.name AS medicine_name, m.unit, m.dosage_form,
+           DATEDIFF(i.expiry_date, CURRENT_DATE) AS days_left,
+           CASE
+               WHEN i.expiry_date < CURRENT_DATE THEN "EXPIRED"
+               WHEN DATEDIFF(i.expiry_date, CURRENT_DATE) <= 90 THEN "NEAR_EXPIRY"
+               ELSE "NORMAL"
+           END AS fefo_status
+    FROM inventory i
+    JOIN medicines m ON i.medicine_id = m.id
+    WHERE m.status = "ACTIVE"
+    ORDER BY i.expiry_date ASC, i.quantity ASC
+');
+$dbInventory = $invStmt->fetchAll();
+
+$todayRevStmt = $db->query('SELECT COALESCE(SUM(final_amount), 0) FROM orders WHERE DATE(order_date) = CURRENT_DATE');
+$todayRev = (float)$todayRevStmt->fetchColumn();
+if ($todayRev <= 0) {
+    $todayRev = (float)$db->query('SELECT COALESCE(SUM(final_amount), 0) FROM orders')->fetchColumn();
+}
+$totalOrderCount = count($dbOrders);
+$totalMedsCount = count($dbMedicines);
+$totalUsersCount = count($dbUsers);
 ?>
 <!doctype html>
 <html lang="vi">
@@ -49,16 +168,22 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8') ?></title>
-    <!-- Stylesheets -->
-    <link rel="stylesheet" href="assets/css/pharmacy-theme.css">
+    <!-- Các tệp định kiểu -->
+    <link rel="stylesheet" href="assets/css/pharmacy-theme.css?v=20261125">
     <script>
         window.PHARMACY_API_BASE_URL = <?= json_encode($apiBaseUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         window.PHARMACY_AUTH_SESSION = <?= json_encode($authSession, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        window.INITIAL_MEDICINES = <?= json_encode($dbMedicines, JSON_UNESCAPED_UNICODE) ?>;
+        window.INITIAL_ORDERS = <?= json_encode($dbOrders, JSON_UNESCAPED_UNICODE) ?>;
+        window.INITIAL_PRESCRIPTIONS = <?= json_encode($dbPrescriptions, JSON_UNESCAPED_UNICODE) ?>;
+        window.INITIAL_REMINDERS = <?= json_encode($dbReminders, JSON_UNESCAPED_UNICODE) ?>;
+        window.INITIAL_LOGS = <?= json_encode($dbLogs, JSON_UNESCAPED_UNICODE) ?>;
+        window.INITIAL_USERS = <?= json_encode($dbUsers, JSON_UNESCAPED_UNICODE) ?>;
     </script>
 </head>
 <body>
 
-    <!-- 1. TOP UTILITY BAR -->
+    <!-- 1. Thanh tiện ích phía trên -->
     <div class="lc-topbar">
         <div class="lc-topbar-left">
             <span class="lc-topbar-badge">★ CAM KẾT 100% THUỐC CHÍNH HÃNG</span>
@@ -91,10 +216,10 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
         </div>
     </div>
 
-    <!-- 2. MAIN HEADER (THANH DONG BRAND) -->
+    <!-- 2. Phần đầu trang và thương hiệu Thanh Đồng -->
     <header class="lc-header">
         <div class="lc-header-inner">
-            <!-- Brand Logo -->
+            <!-- Logo thương hiệu -->
             <a href="#" class="lc-brand" onclick="window.lcApp.setView('home')">
                 <div class="lc-brand-logo">✚</div>
                 <div class="lc-brand-text">
@@ -103,7 +228,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                 </div>
             </a>
 
-            <!-- Search Bar with Live Autocomplete -->
+            <!-- Thanh tìm kiếm có chức năng gợi ý trực tiếp -->
             <div class="lc-search-wrap">
                 <div class="lc-search-box">
                     <span class="lc-search-icon">🔍</span>
@@ -113,16 +238,13 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                 <div class="lc-search-dropdown" id="lcSearchDropdown"></div>
             </div>
 
-            <!-- Action Buttons -->
+            <!-- Các nút thao tác -->
             <div class="lc-actions">
                 <button class="lc-action-btn btn-pill" data-view="prescription" onclick="window.lcApp.setView('prescription')">
                     <span>📷</span> Tải đơn thuốc
                 </button>
                 <button class="lc-action-btn" data-view="reminder" onclick="window.lcApp.setView('reminder')">
                     <span>⏰</span> Lịch uống thuốc
-                </button>
-                <button class="lc-action-btn" data-view="chat" onclick="window.lcApp.setView('chat')">
-                    <span>💬</span> Tư vấn DS
                 </button>
                 <button class="lc-action-btn" data-view="cart-view" onclick="window.lcApp.setView('cart-view')">
                     <span>🛒</span> Giỏ hàng <span class="lc-badge-count" id="cartBadgeCount">0</span>
@@ -140,13 +262,12 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
         </div>
     </header>
 
-    <!-- 3. NAVIGATION CATEGORIES -->
+    <!-- 3. Điều hướng danh mục -->
     <nav class="lc-nav">
         <div class="lc-nav-inner">
             <button class="lc-tab active" data-view="home" onclick="window.lcApp.setView('home')">🏠 Trang chủ</button>
             <button class="lc-tab" data-view="prescription" onclick="window.lcApp.setView('prescription')">📋 Đơn thuốc điện tử</button>
             <button class="lc-tab" data-view="reminder" onclick="window.lcApp.setView('reminder')">⏰ Lịch nhắc uống thuốc</button>
-            <button class="lc-tab" data-view="chat" onclick="window.lcApp.setView('chat')">💬 Tư vấn trực tuyến</button>
             <button class="lc-tab" data-view="orders" onclick="window.lcApp.setView('orders')">🛍️ Quản lý đơn hàng</button>
             <button class="lc-tab" data-view="wiki" onclick="window.lcApp.setView('wiki')">📖 Cẩm nang sức khỏe</button>
             <button class="lc-tab role-pharmacist" style="display:none;" data-view="pharmacist-pos" onclick="window.lcApp.setView('pharmacist-pos')">💻 Bán hàng POS</button>
@@ -156,12 +277,12 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
         </div>
     </nav>
 
-    <!-- 4. MAIN CONTAINER -->
+    <!-- 4. Khu vực nội dung chính -->
     <main class="lc-container">
 
-        <!-- ================= VIEW 1: HOME DASHBOARD ================= -->
+        <!-- ================= MÀN HÌNH 1: TRANG CHỦ ================= -->
         <section id="view-home" class="lc-view-section">
-            <!-- Hero Banner -->
+            <!-- Biểu ngữ nổi bật -->
             <div class="lc-hero-banner">
                 <div class="lc-hero-content">
                     <h1>MUA THUỐC THEO ĐƠN DỄ DÀNG</h1>
@@ -173,84 +294,73 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                         <button class="lc-btn-outline" onclick="window.lcApp.setView('reminder')">
                             <span>⏰</span> Thiết lập lịch uống thuốc
                         </button>
-                        <button class="lc-btn-outline" onclick="window.lcApp.setView('chat')">
-                            <span>💬</span> Chat với Dược sĩ 24/7
-                        </button>
                     </div>
                 </div>
             </div>
 
-            <!-- Categories / Quick Access -->
+            <!-- Danh mục và lối tắt truy cập -->
             <div class="lc-section-header">
                 <div class="lc-section-title">Danh mục thuốc & Dược phẩm nổi bật</div>
                 <div style="font-size: 13px; color: var(--lc-blue); font-weight: 700; cursor: pointer;" onclick="window.lcApp.setView('cart-view')">Xem giỏ hàng →</div>
             </div>
 
-            <!-- Product Grid -->
+            <div class="lc-category-grid" aria-label="Danh mục thuốc">
+                <article class="lc-category-card">
+                    <img src="img/Panadol%20Extra.jpg" alt="Thuốc giảm đau, hạ sốt">
+                    <strong>Giảm đau, hạ sốt</strong>
+                </article>
+                <article class="lc-category-card">
+                    <img src="img/Enterogermina%20(Men%20vi%20sinh).jpg" alt="Thuốc và men vi sinh hỗ trợ tiêu hóa">
+                    <strong>Tiêu hóa</strong>
+                </article>
+                <article class="lc-category-card">
+                    <img src="img/Augmentin.jpg" alt="Thuốc kháng sinh">
+                    <strong>Kháng sinh</strong>
+                </article>
+                <article class="lc-category-card">
+                    <img src="img/B%E1%BB%95%20ph%E1%BA%BF%20Nam%20H%C3%A0,%20Siro%20B%E1%BA%A3o%20Thanh.jpg" alt="Sản phẩm hỗ trợ hô hấp">
+                    <strong>Hô hấp</strong>
+                </article>
+                <article class="lc-category-card">
+                    <img src="img/Loratadine%2010mg.jpg" alt="Thuốc chống dị ứng">
+                    <strong>Chống dị ứng</strong>
+                </article>
+                <article class="lc-category-card">
+                    <img src="img/N%C6%B0%E1%BB%9Bc%20mu%E1%BB%91i%20sinh%20l%C3%BD%20NaCl%200.9%25.jpg" alt="Nước muối sinh lý chăm sóc mắt, mũi, họng">
+                    <strong>Chăm sóc mắt, mũi, họng</strong>
+                </article>
+            </div>
+
+            <!-- Danh sách sản phẩm được đồng bộ trực tiếp từ MySQL -->
             <div class="lc-product-grid">
-                <!-- Paracetamol -->
-                <div class="lc-product-card">
-                    <span class="lc-otc-badge">Không kê đơn (OTC)</span>
-                    <div class="lc-product-img">💊</div>
-                    <div class="lc-product-name">Paracetamol 500mg DHG Pharma</div>
-                    <div class="lc-product-sub">Paracetamol · Hộp 10 vỉ x 10 viên</div>
-                    <div class="lc-product-price">2.500 ₫ <small>/ viên</small></div>
-                    <button class="lc-add-cart-btn" onclick="window.lcApp.addToCart(1)">＋ Thêm vào giỏ</button>
+                <?php foreach ($dbMedicines as $med): ?>
+                <div class="lc-product-card" role="button" tabindex="0" onclick="window.lcApp.openProductDetail(<?= (int)$med['id'] ?>)" onkeydown="if(event.key==='Enter'||event.key===' ')window.lcApp.openProductDetail(<?= (int)$med['id'] ?>)">
+                    <?php if ($med['type'] === 'Rx'): ?>
+                        <span class="lc-rx-badge">Thuốc kê đơn (Rx)</span>
+                    <?php else: ?>
+                        <span class="lc-otc-badge">Không kê đơn (OTC)</span>
+                    <?php endif; ?>
+                    <div class="lc-product-img">
+                        <?php if (!empty($med['image']) && file_exists(__DIR__ . '/' . $med['image'])): ?>
+                            <img src="<?= htmlspecialchars($med['image'], ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars($med['name'], ENT_QUOTES, 'UTF-8') ?>">
+                        <?php else: ?>
+                            💊
+                        <?php endif; ?>
+                    </div>
+                    <div class="lc-product-name"><?= htmlspecialchars($med['name'], ENT_QUOTES, 'UTF-8') ?></div>
+                    <div class="lc-product-sub"><?= htmlspecialchars($med['ingredient'] . ($med['desc'] ? ' · ' . $med['desc'] : ''), ENT_QUOTES, 'UTF-8') ?></div>
+                    <div class="lc-product-price"><?= number_format((float)$med['price'], 0, ',', '.') ?> ₫ <small>/ <?= htmlspecialchars($med['unit'], ENT_QUOTES, 'UTF-8') ?></small></div>
+                    <?php if ($med['type'] === 'Rx'): ?>
+                        <button class="lc-add-cart-btn" onclick="event.stopPropagation(); window.lcApp.setView('prescription')">📋 Cần gửi đơn thuốc</button>
+                    <?php else: ?>
+                        <button class="lc-add-cart-btn" onclick="event.stopPropagation(); window.lcApp.addToCart(<?= (int)$med['id'] ?>)">＋ Thêm vào giỏ</button>
+                    <?php endif; ?>
                 </div>
-
-                <!-- Amoxicillin -->
-                <div class="lc-product-card">
-                    <span class="lc-rx-badge">Thuốc kê đơn (Rx)</span>
-                    <div class="lc-product-img">💊</div>
-                    <div class="lc-product-name">Amoxicillin 500mg Imexpharm</div>
-                    <div class="lc-product-sub">Amoxicillin · Kháng sinh diệt khuẩn</div>
-                    <div class="lc-product-price">1.800 ₫ <small>/ viên</small></div>
-                    <button class="lc-add-cart-btn" onclick="window.lcApp.setView('prescription')">📋 Cần gửi đơn thuốc</button>
-                </div>
-
-                <!-- Vitamin C -->
-                <div class="lc-product-card">
-                    <span class="lc-otc-badge">Không kê đơn (OTC)</span>
-                    <div class="lc-product-img">🍊</div>
-                    <div class="lc-product-name">Vitamin C 1000mg Bayer</div>
-                    <div class="lc-product-sub">Ascorbic acid · Tuýp 20 viên sủi</div>
-                    <div class="lc-product-price">45.000 ₫ <small>/ tuýp</small></div>
-                    <button class="lc-add-cart-btn" onclick="window.lcApp.addToCart(2)">＋ Thêm vào giỏ</button>
-                </div>
-
-                <!-- Omeprazole -->
-                <div class="lc-product-card">
-                    <span class="lc-otc-badge">Không kê đơn (OTC)</span>
-                    <div class="lc-product-img">💊</div>
-                    <div class="lc-product-name">Omeprazole 20mg Stada</div>
-                    <div class="lc-product-sub">Omeprazole · Giảm tiết axit dạ dày</div>
-                    <div class="lc-product-price">3.200 ₫ <small>/ viên</small></div>
-                    <button class="lc-add-cart-btn" onclick="window.lcApp.addToCart(3)">＋ Thêm vào giỏ</button>
-                </div>
-
-                <!-- Nước muối sinh lý -->
-                <div class="lc-product-card">
-                    <span class="lc-otc-badge">Không kê đơn (OTC)</span>
-                    <div class="lc-product-img">🧴</div>
-                    <div class="lc-product-name">Nước muối sinh lý 0.9% Pharmedic</div>
-                    <div class="lc-product-sub">Natri clorid · Chai 500ml</div>
-                    <div class="lc-product-price">12.000 ₫ <small>/ chai</small></div>
-                    <button class="lc-add-cart-btn" onclick="window.lcApp.addToCart(4)">＋ Thêm vào giỏ</button>
-                </div>
-
-                <!-- Oresol -->
-                <div class="lc-product-card">
-                    <span class="lc-otc-badge">Không kê đơn (OTC)</span>
-                    <div class="lc-product-img">💧</div>
-                    <div class="lc-product-name">Oresol 27.9g Bù nước điện giải</div>
-                    <div class="lc-product-sub">Chất điện giải · Hộp 50 gói</div>
-                    <div class="lc-product-price">5.000 ₫ <small>/ gói</small></div>
-                    <button class="lc-add-cart-btn" onclick="window.lcApp.addToCart(6)">＋ Thêm vào giỏ</button>
-                </div>
+                <?php endforeach; ?>
             </div>
         </section>
 
-        <!-- ================= VIEW 2: TẢI ĐƠN THUỐC (CAMERA & FILE) ================= -->
+        <!-- ================= MÀN HÌNH 2: TẢI ĐƠN THUỐC (CAMERA VÀ TỆP) ================= -->
         <section id="view-prescription" class="lc-view-section" style="display:none;">
             <div class="lc-section-header">
                 <div class="lc-section-title">Số hóa & Tải lên đơn thuốc y tế</div>
@@ -260,7 +370,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
             </div>
 
             <div class="lc-upload-layout">
-                <!-- Left: Upload or Camera Capture -->
+                <!-- Bên trái: tải tệp lên hoặc chụp ảnh -->
                 <div>
                     <h3 style="font-size:16px;font-weight:700;margin-bottom:12px;">1. Chọn ảnh từ máy hoặc chụp trực tiếp</h3>
                     <div class="lc-upload-zone" id="uploadZone">
@@ -274,7 +384,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                             </button>
                         </div>
 
-                        <!-- Live Camera Video Element -->
+                        <!-- Vùng hiển thị hình ảnh trực tiếp từ camera -->
                         <video id="cameraVideo" class="lc-camera-preview" autoplay playsinline style="display:none;"></video>
                         <canvas id="photoCanvas" style="display:none;"></canvas>
                         <img id="capturedPhotoPreview" class="lc-camera-preview" style="display:none;" alt="Ảnh đơn thuốc">
@@ -289,7 +399,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                         </div>
                     </div>
 
-                    <!-- E2EE Security Badge -->
+                    <!-- Nhãn bảo mật mã hóa đầu cuối -->
                     <div id="encryptionStatusBadge" class="lc-e2ee-badge">
                         <span>🛡️</span>
                         <div>
@@ -298,7 +408,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                     </div>
                 </div>
 
-                <!-- Right: Patient Info Form -->
+                <!-- Bên phải: biểu mẫu thông tin người bệnh -->
                 <div>
                     <h3 style="font-size:16px;font-weight:700;margin-bottom:12px;">2. Thông tin bệnh nhân & Dặn dò</h3>
                     <form id="prescriptionUploadForm" style="display:flex;flex-direction:column;gap:16px;">
@@ -315,6 +425,17 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                             <textarea id="patientNote" rows="4" placeholder="Ví dụ: Bác sĩ dặn uống sau khi ăn no, có tiền sử dị ứng thuốc Penicillin..." style="width:100%;padding:10px 14px;border:1px solid var(--lc-border);border-radius:8px;font-size:14px;outline:none;font-family:inherit;"></textarea>
                         </div>
 
+                        <div style="display:flex;align-items:center;justify-content:center;padding:12px;border:1px solid var(--lc-border);border-radius:12px;background:#f8fafc;">
+                            <div style="text-align:center;">
+                                <img src="img/zalo-tuvan-qr.png"
+                                     alt="QR Zalo tư vấn dược sĩ"
+                                     width="220" height="220"
+                                     style="display:block;margin:0 auto 10px;border-radius:14px;background:#fff;padding:8px;border:1px solid #e2e8f0;box-shadow:0 8px 22px rgba(15,23,42,0.08);">
+                                <div style="font-size:12px;font-weight:800;color:var(--lc-blue-dark);margin-bottom:4px;">Quét mã để kết bạn Zalo tư vấn</div>
+                                <div style="font-size:12px;color:var(--lc-text-muted);line-height:1.5;">Dược sĩ sẽ hỗ trợ bạn trực tiếp qua Zalo.</div>
+                            </div>
+                        </div>
+
                         <button type="submit" class="lc-btn-primary" style="padding:14px;font-size:15px;justify-content:center;margin-top:8px;">
                             🚀 Gửi đơn thuốc bảo mật & Nhận tư vấn 5 phút
                         </button>
@@ -322,16 +443,16 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                 </div>
             </div>
 
-            <!-- Tracking List -->
+            <!-- Danh sách theo dõi đơn thuốc -->
             <div class="lc-section-header" style="margin-top:32px;">
                 <div class="lc-section-title">Lịch sử đơn thuốc đã gửi</div>
             </div>
             <div id="customerPrescriptionList"></div>
         </section>
 
-        <!-- ================= VIEW 3: LỊCH TRÌNH UỐNG THUỐC (PILL REMINDER) ================= -->
+        <!-- ================= MÀN HÌNH 3: LỊCH NHẮC UỐNG THUỐC ================= -->
         <section id="view-reminder" class="lc-view-section" style="display:none;">
-            <!-- Adherence Banner -->
+            <!-- Biểu ngữ theo dõi việc tuân thủ lịch uống thuốc -->
             <div class="lc-adherence-card">
                 <div>
                     <h2 style="font-size:22px;font-weight:800;margin-bottom:6px;">Tiến độ tuân thủ uống thuốc hôm nay</h2>
@@ -351,9 +472,9 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                 </button>
             </div>
 
-            <!-- Reminder 3 Sessions: Sáng - Trưa - Tối -->
+            <!-- Lịch nhắc uống thuốc buổi sáng, trưa và tối -->
             <div class="lc-reminder-grid">
-                <!-- Sáng -->
+                <!-- Buổi sáng -->
                 <div class="lc-reminder-col lc-col-morning">
                     <div class="lc-col-header">
                         <h3>☀️ Buổi Sáng</h3>
@@ -362,7 +483,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                     <div id="remindersMorning"></div>
                 </div>
 
-                <!-- Trưa -->
+                <!-- Buổi trưa -->
                 <div class="lc-reminder-col lc-col-noon">
                     <div class="lc-col-header">
                         <h3>🌤️ Buổi Trưa</h3>
@@ -371,7 +492,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                     <div id="remindersNoon"></div>
                 </div>
 
-                <!-- Tối -->
+                <!-- Buổi tối -->
                 <div class="lc-reminder-col lc-col-evening">
                     <div class="lc-col-header">
                         <h3>🌙 Buổi Tối</h3>
@@ -382,62 +503,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
             </div>
         </section>
 
-        <!-- ================= VIEW 4: TƯ VẤN TRỰC TUYẾN 24/7 (CHAT) ================= -->
-        <section id="view-chat" class="lc-view-section" style="display:none;">
-            <div class="lc-section-header">
-                <div class="lc-section-title">💬 Trò chuyện & Tư vấn trực tuyến cùng Dược sĩ</div>
-                <span style="font-size:12px;background:#e6f7f0;color:#00a862;padding:4px 10px;border-radius:999px;font-weight:700;">
-                    ● Dược sĩ đang online sẵn sàng hỗ trợ
-                </span>
-            </div>
-
-            <div class="lc-chat-layout">
-                <!-- Left: Channels / FAQs -->
-                <div class="lc-chat-sidebar">
-                    <div style="font-size:11px;font-weight:700;color:var(--lc-text-muted);text-transform:uppercase;margin-bottom:12px;">Hộp thư tư vấn</div>
-                    <div class="lc-chat-contact active">
-                        <div class="lc-chat-avatar">DS</div>
-                        <div>
-                            <strong style="font-size:13px;display:block;">DS. Nguyễn Minh Long</strong>
-                            <small style="color:var(--lc-text-muted);font-size:11px;">Chuyên môn: Dược lâm sàng</small>
-                        </div>
-                    </div>
-
-                    <div style="margin-top:20px;border-top:1px solid var(--lc-border);padding-top:16px;">
-                        <div style="font-size:11px;font-weight:700;color:var(--lc-text-muted);text-transform:uppercase;margin-bottom:8px;">Câu hỏi thường gặp</div>
-                        <button class="lc-btn-outline" style="width:100%;text-align:left;font-size:11px;padding:8px;margin-bottom:6px;border-radius:6px;" onclick="window.lcApp.quickAsk('Dược sĩ tư vấn liều dùng Paracetamol cho người lớn?')">
-                            💊 Liều dùng Paracetamol?
-                        </button>
-                        <button class="lc-btn-outline" style="width:100%;text-align:left;font-size:11px;padding:8px;margin-bottom:6px;border-radius:6px;" onclick="window.lcApp.quickAsk('Uống thuốc Omeprazole trước hay sau ăn?')">
-                            💊 Uống Omeprazole khi nào?
-                        </button>
-                        <button class="lc-btn-outline" style="width:100%;text-align:left;font-size:11px;padding:8px;border-radius:6px;" onclick="window.lcApp.quickAsk('Tiệm thuốc có giao hàng hỏa tốc trong 2 giờ không?')">
-                            🚚 Thời gian giao hàng?
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Right: Chat Box -->
-                <div class="lc-chat-main">
-                    <div class="lc-chat-header">
-                        <div>
-                            <strong style="font-size:14px;color:#1e293b;">Dược sĩ Nguyễn Minh Long</strong>
-                            <div style="font-size:11px;color:#16a34a;">● Đang trực tuyến · Phản hồi trong 1 phút</div>
-                        </div>
-                        <button class="lc-btn-outline" style="font-size:12px;padding:6px 12px;" onclick="window.lcApp.setView('prescription')">
-                            📷 Gửi đơn thuốc
-                        </button>
-                    </div>
-                    <div class="lc-chat-messages" id="chatMessagesContainer"></div>
-                    <div class="lc-chat-footer">
-                        <input type="text" id="chatInputMessage" class="lc-chat-input" placeholder="Nhập câu hỏi hoặc tình trạng triệu chứng của bạn..." onkeydown="if(event.key==='Enter') window.lcApp.sendChat()">
-                        <button class="lc-chat-send" onclick="window.lcApp.sendChat()">Gửi</button>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <!-- ================= VIEW 5: QUẢN LÝ ĐƠN HÀNG (ORDERS) ================= -->
+        <!-- ================= MÀN HÌNH 5: QUẢN LÝ ĐƠN HÀNG ================= -->
         <section id="view-orders" class="lc-view-section" style="display:none;">
             <div class="lc-section-header">
                 <div class="lc-section-title">🛍️ Quản lý Đơn hàng & Lịch sử mua sắm</div>
@@ -449,7 +515,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
             <div id="ordersListContainer"></div>
         </section>
 
-        <!-- ================= VIEW 6: GIỎ HÀNG & THANH TOÁN (CART) ================= -->
+        <!-- ================= MÀN HÌNH 6: GIỎ HÀNG VÀ THANH TOÁN ================= -->
         <section id="view-cart-view" class="lc-view-section" style="display:none;">
             <div class="lc-section-header">
                 <div class="lc-section-title">🛒 Giỏ hàng & Thanh toán trực tuyến</div>
@@ -457,13 +523,13 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
             </div>
 
             <div class="lc-cart-container">
-                <!-- Left: Items List -->
+                <!-- Bên trái: danh sách sản phẩm trong giỏ -->
                 <div class="lc-cart-box">
                     <h3 style="font-size:16px;font-weight:700;margin-bottom:16px;">Sản phẩm trong giỏ</h3>
                     <div id="cartItemsList"></div>
                 </div>
 
-                <!-- Right: Summary & Checkout -->
+                <!-- Bên phải: tổng kết và thanh toán -->
                 <div class="lc-cart-box" style="height:fit-content;">
                     <h3 style="font-size:16px;font-weight:700;margin-bottom:16px;">Tóm tắt đơn hàng</h3>
                     <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px;">
@@ -484,6 +550,40 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                         <input type="text" id="checkoutAddress" value="Nhận tại quầy hoặc giao hỏa tốc 2 giờ" style="width:100%;padding:10px;border:1px solid var(--lc-border);border-radius:8px;font-size:13px;margin-bottom:16px;">
                     </div>
 
+                    <div style="margin-bottom:18px;">
+                        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:8px;">Phương thức thanh toán:</label>
+                        <div style="display:flex;flex-direction:column;gap:8px;">
+                            <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;background:#fff;font-size:13px;">
+                                <input type="radio" name="cartPaymentMethod" value="CASH" checked style="accent-color:var(--lc-blue);">
+                                <div>
+                                    <strong style="color:#0f172a;">💵 Thanh toán bằng tiền mặt</strong>
+                                    <div style="font-size:11px;color:#64748b;">Thanh toán khi nhận hàng (COD) hoặc trực tiếp tại quầy thuốc</div>
+                                </div>
+                            </label>
+                            <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;background:#fff;font-size:13px;">
+                                <input type="radio" name="cartPaymentMethod" value="VIETQR" style="accent-color:var(--lc-blue);">
+                                <div>
+                                    <strong style="color:#0f172a;">📱 Quét mã VietQR / Chuyển khoản ngân hàng</strong>
+                                    <div style="font-size:11px;color:#64748b;">Mã QR chuyển khoản MB Bank 24/7 (Miễn phí)</div>
+                                </div>
+                            </label>
+                            <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;background:#fff;font-size:13px;">
+                                <input type="radio" name="cartPaymentMethod" value="VNPAY" style="accent-color:var(--lc-blue);">
+                                <div>
+                                    <strong style="color:#0f172a;">🏦 Cổng thanh toán VNPay Sandbox</strong>
+                                    <div style="font-size:11px;color:#64748b;">Thẻ ATM nội địa, QR Pay, Thẻ quốc tế Visa/Master</div>
+                                </div>
+                            </label>
+                            <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;background:#fff;font-size:13px;">
+                                <input type="radio" name="cartPaymentMethod" value="MOMO" style="accent-color:var(--lc-blue);">
+                                <div>
+                                    <strong style="color:#0f172a;">👛 Ví điện tử MoMo</strong>
+                                    <div style="font-size:11px;color:#64748b;">Thanh toán qua ví điện tử MoMo an toàn</div>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+
                     <button class="lc-btn-primary" style="width:100%;justify-content:center;padding:12px;" onclick="window.lcApp.checkoutCart()">
                         ✓ Tiến hành thanh toán
                     </button>
@@ -491,7 +591,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
             </div>
         </section>
 
-        <!-- ================= VIEW 7: CẨM NANG Y KHOA (WIKI) ================= -->
+        <!-- ================= MÀN HÌNH 7: CẨM NANG Y KHOA ================= -->
         <section id="view-wiki" class="lc-view-section" style="display:none;">
             <div class="lc-hero-banner" style="padding:24px 32px;margin-bottom:20px;">
                 <div>
@@ -503,7 +603,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
             <div class="lc-wiki-grid" id="wikiArticlesContainer"></div>
         </section>
 
-        <!-- ================= VIEW 8: DƯỢC SĨ POS & THẨM ĐỊNH (PHARMACIST) ================= -->
+        <!-- ================= MÀN HÌNH 8: BÁN HÀNG TẠI QUẦY VÀ THẨM ĐỊNH ĐƠN ================= -->
         <section id="view-pharmacist-pos" class="lc-view-section" style="display:none;">
             <div class="lc-section-header">
                 <div class="lc-section-title">Quầy bán lẻ POS & Thẩm định đơn thuốc trực tuyến</div>
@@ -558,7 +658,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                         <button class="lc-btn-outline" style="color:#059669;border-color:#059669;font-size:12px;padding:8px;" onclick="window.lcApp.openPaymentModal('VietQR', 119000)">
                             📱 VietQR Napas
                         </button>
-                        <button class="lc-btn-primary" style="font-size:12px;padding:8px;" onclick="alert('Đã hoàn thành thanh toán tiền mặt!');">
+                        <button class="lc-btn-primary" style="font-size:12px;padding:8px;" onclick="window.lcApp.openPaymentModal('CASH', 119000)">
                             💵 Tiền mặt
                         </button>
                     </div>
@@ -566,7 +666,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
             </div>
         </section>
 
-        <!-- ================= VIEW 9: QUẢN LÝ KHO FEFO (WAREHOUSE) ================= -->
+        <!-- ================= MÀN HÌNH 9: QUẢN LÝ KHO THEO NGUYÊN TẮC FEFO ================= -->
         <section id="view-warehouse-fefo" class="lc-view-section" style="display:none;">
             <div class="lc-section-header">
                 <div class="lc-section-title">Quản lý kho dược phẩm theo nguyên tắc FEFO</div>
@@ -589,36 +689,43 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                         </tr>
                     </thead>
                     <tbody>
+                        <?php if (empty($dbInventory)): ?>
+                        <tr><td colspan="6" style="padding:14px;text-align:center;color:#64748b;">Chưa có lô thuốc nào trong kho.</td></tr>
+                        <?php else: ?>
+                        <?php foreach ($dbInventory as $inv): ?>
                         <tr style="border-bottom:1px solid var(--lc-border);">
-                            <td style="padding:14px;"><strong>Paracetamol 500mg</strong><br><small style="color:#64748b;">Viên nén · DHG</small></td>
-                            <td style="padding:14px;font-family:monospace;font-weight:700;">PAR-2406-A</td>
-                            <td style="padding:14px;color:#dc2626;font-weight:700;">15/11/2026 (Còn 26 ngày)</td>
-                            <td style="padding:14px;font-weight:700;">84 viên</td>
-                            <td style="padding:14px;"><span style="background:#fee2e2;color:#dc2626;padding:3px 8px;border-radius:4px;font-weight:700;font-size:11px;">Ưu tiên xuất trước (Cận date)</span></td>
-                            <td style="padding:14px;"><button class="lc-btn-outline" style="padding:4px 8px;font-size:11px;">Chi tiết</button></td>
+                            <td style="padding:14px;"><strong><?= htmlspecialchars($inv['medicine_name'], ENT_QUOTES, 'UTF-8') ?></strong><br><small style="color:#64748b;"><?= htmlspecialchars($inv['dosage_form'] ?? '', ENT_QUOTES, 'UTF-8') ?></small></td>
+                            <td style="padding:14px;font-family:monospace;font-weight:700;"><?= htmlspecialchars($inv['batch_number'], ENT_QUOTES, 'UTF-8') ?></td>
+                            <td style="padding:14px;font-weight:700;<?= ($inv['days_left'] <= 90) ? 'color:#dc2626;' : '' ?>">
+                                <?= date('d/m/Y', strtotime($inv['expiry_date'])) ?>
+                                <?php if ($inv['days_left'] < 0): ?>
+                                    <span style="color:#dc2626;">(Đã hết hạn)</span>
+                                <?php elseif ($inv['days_left'] <= 90): ?>
+                                    <span style="color:#dc2626;">(Còn <?= (int)$inv['days_left'] ?> ngày)</span>
+                                <?php endif; ?>
+                            </td>
+                            <td style="padding:14px;font-weight:700;"><?= (int)$inv['quantity'] ?> <?= htmlspecialchars($inv['unit'], ENT_QUOTES, 'UTF-8') ?></td>
+                            <td style="padding:14px;">
+                                <?php if ($inv['days_left'] < 0): ?>
+                                    <span style="background:#fee2e2;color:#dc2626;padding:3px 8px;border-radius:4px;font-weight:700;font-size:11px;">Quá hạn (Cần hủy)</span>
+                                <?php elseif ($inv['days_left'] <= 90): ?>
+                                    <span style="background:#fee2e2;color:#dc2626;padding:3px 8px;border-radius:4px;font-weight:700;font-size:11px;">Ưu tiên xuất trước (Cận date)</span>
+                                <?php elseif ($inv['quantity'] <= $inv['min_threshold']): ?>
+                                    <span style="background:#fef3c7;color:#d97706;padding:3px 8px;border-radius:4px;font-weight:700;font-size:11px;">Tồn dưới định mức</span>
+                                <?php else: ?>
+                                    <span style="background:#dcfce7;color:#16a34a;padding:3px 8px;border-radius:4px;font-weight:700;font-size:11px;">Bình thường</span>
+                                <?php endif; ?>
+                            </td>
+                            <td style="padding:14px;"><button class="lc-btn-outline" style="padding:4px 8px;font-size:11px;" onclick="alert('Lô: <?= htmlspecialchars($inv['batch_number'], ENT_QUOTES, 'UTF-8') ?> · Vị trí: <?= htmlspecialchars($inv['location'], ENT_QUOTES, 'UTF-8') ?>')">Vị trí</button></td>
                         </tr>
-                        <tr style="border-bottom:1px solid var(--lc-border);">
-                            <td style="padding:14px;"><strong>Amoxicillin 500mg</strong><br><small style="color:#64748b;">Viên nang · Imexpharm</small></td>
-                            <td style="padding:14px;font-family:monospace;font-weight:700;">AMX-2408-B</td>
-                            <td style="padding:14px;font-weight:700;">02/03/2027 (Còn 134 ngày)</td>
-                            <td style="padding:14px;font-weight:700;">240 viên</td>
-                            <td style="padding:14px;"><span style="background:#dcfce7;color:#16a34a;padding:3px 8px;border-radius:4px;font-weight:700;font-size:11px;">Bình thường</span></td>
-                            <td style="padding:14px;"><button class="lc-btn-outline" style="padding:4px 8px;font-size:11px;">Chi tiết</button></td>
-                        </tr>
-                        <tr style="border-bottom:1px solid var(--lc-border);">
-                            <td style="padding:14px;"><strong>Vitamin C 1000mg</strong><br><small style="color:#64748b;">Viên sủi · Bayer</small></td>
-                            <td style="padding:14px;font-family:monospace;font-weight:700;">VIT-2501-C</td>
-                            <td style="padding:14px;font-weight:700;">19/07/2027</td>
-                            <td style="padding:14px;color:#d97706;font-weight:700;">8 hộp (Sắp hết hàng)</td>
-                            <td style="padding:14px;"><span style="background:#fef3c7;color:#d97706;padding:3px 8px;border-radius:4px;font-weight:700;font-size:11px;">Tồn dưới định mức</span></td>
-                            <td style="padding:14px;"><button class="lc-btn-outline" style="padding:4px 8px;font-size:11px;">Chi tiết</button></td>
-                        </tr>
+                        <?php endforeach; ?>
+                        <?php endif; ?>
                     </tbody>
                 </table>
             </div>
         </section>
 
-        <!-- ================= VIEW 10: QUẢN TRỊ VIÊN ADMIN DASHBOARD ================= -->
+        <!-- ================= MÀN HÌNH 10: BẢNG QUẢN TRỊ VIÊN ================= -->
         <section id="view-admin" class="lc-view-section" style="display:none;">
             <div class="lc-section-header">
                 <div>
@@ -630,7 +737,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                 </div>
             </div>
 
-            <!-- Admin Sub-Navigation Tabs -->
+            <!-- Các thẻ điều hướng phụ trong trang quản trị -->
             <div class="lc-subnav">
                 <button class="lc-subtab active" data-admintab="kpi" onclick="window.lcApp.switchAdminTab('kpi')">📊 Báo cáo & Doanh số</button>
                 <button class="lc-subtab" data-admintab="medicines" onclick="window.lcApp.switchAdminTab('medicines')">💊 Danh mục thuốc (CRUD)</button>
@@ -639,30 +746,30 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                 <button class="lc-subtab" data-admintab="logs" onclick="window.lcApp.switchAdminTab('logs')">🛡️ Nhật ký Bảo mật & Mã hóa E2EE</button>
             </div>
 
-            <!-- Tab 1: KPI Stats -->
+            <!-- Thẻ 1: các chỉ số hoạt động -->
             <div id="admin-panel-kpi" class="lc-admin-subpanel">
                 <div class="lc-kpi-grid">
                     <div class="lc-kpi-card">
                         <div class="lc-kpi-icon lc-kpi-blue">💰</div>
                         <div>
                             <div class="lc-kpi-title">Doanh thu hôm nay</div>
-                            <div class="lc-kpi-value" id="adminKpiRevenue">13.120.000 ₫</div>
-                            <div class="lc-kpi-trend lc-trend-up">↗ +12.4% so với hôm qua</div>
+                            <div class="lc-kpi-value" id="adminKpiRevenue"><?= number_format($todayRev, 0, ',', '.') ?> ₫</div>
+                            <div class="lc-kpi-trend lc-trend-up">↗ Cập nhật từ MySQL</div>
                         </div>
                     </div>
                     <div class="lc-kpi-card">
                         <div class="lc-kpi-icon lc-kpi-green">🛍️</div>
                         <div>
                             <div class="lc-kpi-title">Tổng đơn hàng</div>
-                            <div class="lc-kpi-value" id="adminKpiOrders">52</div>
-                            <div class="lc-kpi-trend lc-trend-up">↗ 4 đơn online mới</div>
+                            <div class="lc-kpi-value" id="adminKpiOrders"><?= $totalOrderCount ?></div>
+                            <div class="lc-kpi-trend lc-trend-up">↗ Đơn hàng hệ thống</div>
                         </div>
                     </div>
                     <div class="lc-kpi-card">
                         <div class="lc-kpi-icon lc-kpi-yellow">💊</div>
                         <div>
                             <div class="lc-kpi-title">Mặt hàng kinh doanh</div>
-                            <div class="lc-kpi-value" id="adminKpiMeds">8</div>
+                            <div class="lc-kpi-value" id="adminKpiMeds"><?= $totalMedsCount ?></div>
                             <div class="lc-kpi-trend">Đang lưu kho FEFO</div>
                         </div>
                     </div>
@@ -670,7 +777,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                         <div class="lc-kpi-icon lc-kpi-purple">👥</div>
                         <div>
                             <div class="lc-kpi-title">Tài khoản nhân sự</div>
-                            <div class="lc-kpi-value" id="adminKpiUsers">5</div>
+                            <div class="lc-kpi-value" id="adminKpiUsers"><?= $totalUsersCount ?></div>
                             <div class="lc-kpi-trend">Phân quyền 4 nhóm</div>
                         </div>
                     </div>
@@ -690,7 +797,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                 </div>
             </div>
 
-            <!-- Tab 2: Medicines CRUD -->
+            <!-- Thẻ 2: quản lý thông tin thuốc -->
             <div id="admin-panel-medicines" class="lc-admin-subpanel" style="display:none;">
                 <table class="lc-data-table">
                     <thead>
@@ -709,7 +816,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                 </table>
             </div>
 
-            <!-- Tab 3: Users & RBAC -->
+            <!-- Thẻ 3: người dùng và phân quyền theo vai trò -->
             <div id="admin-panel-users" class="lc-admin-subpanel" style="display:none;">
                 <p style="margin:0 0 16px;">
                     <a class="lc-btn-primary" href="pharma-frontend/public/admin/staff.php">
@@ -736,7 +843,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
             <div id="admin-panel-warehouses" class="lc-admin-subpanel" style="display:none;">
                 <div class="lc-warehouse-admin-intro">
                     <strong>Gán dược sĩ quản lý kho</strong>
-                    <span>Chỉ tài khoản Dược sĩ đã đăng ký và được Admin duyệt mới có thể phụ trách kho.</span>
+                    <span>Chỉ tài khoản Dược sĩ đã đăng ký và được quản trị viên duyệt mới có thể phụ trách kho.</span>
                 </div>
                 <form id="createWarehouseForm" class="lc-warehouse-create-form">
                     <input name="name" type="text" maxlength="150" placeholder="Tên kho hàng" required>
@@ -747,7 +854,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
                 <div id="adminWarehouseList" class="lc-warehouse-admin-list"></div>
             </div>
 
-            <!-- Tab 4: Security & Audit Logs -->
+            <!-- Thẻ 4: bảo mật và nhật ký hoạt động -->
             <div id="admin-panel-logs" class="lc-admin-subpanel" style="display:none;">
                 <div style="background:#eff6ff;padding:12px 16px;border-radius:8px;font-size:12px;color:#1e40af;margin-bottom:14px;">
                     🛡️ <strong>Hệ thống An toàn thông tin:</strong> Tự động ghi nhận mọi sự kiện mã hóa AES-256-GCM, đối soát thanh toán và phê duyệt đơn thuốc theo chuẩn HIPAA.
@@ -794,7 +901,15 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
 
     </main>
 
-    <!-- 5. ADD MEDICINE MODAL (ADMIN) -->
+    <!-- 5. Hộp thoại chi tiết sản phẩm -->
+    <div class="lc-modal-backdrop" id="productDetailModal">
+        <div class="lc-product-detail-modal">
+            <button class="lc-modal-close lc-product-detail-close" onclick="window.lcApp.closeModal('productDetailModal')" aria-label="Đóng">×</button>
+            <div id="productDetailBody"></div>
+        </div>
+    </div>
+
+    <!-- 6. Hộp thoại thêm thuốc dành cho quản trị viên -->
     <div class="lc-modal-backdrop" id="addMedicineModal">
         <div class="lc-modal">
             <div class="lc-modal-header">
@@ -850,7 +965,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
         </div>
     </div>
 
-    <!-- 6. MULTI-CHANNEL PAYMENT MODAL -->
+    <!-- 6. Hộp thoại thanh toán qua nhiều kênh -->
     <div class="lc-modal-backdrop" id="paymentModal">
         <div class="lc-modal">
             <div class="lc-modal-header">
@@ -861,7 +976,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
         </div>
     </div>
 
-    <!-- 7. EMAIL AND PASSWORD LOGIN MODAL -->
+    <!-- 7. Hộp thoại đăng nhập bằng email và mật khẩu -->
     <div class="lc-modal-backdrop" id="loginModal">
         <div class="lc-modal">
             <div class="lc-modal-header">
@@ -907,7 +1022,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
         </div>
     </div>
 
-    <!-- 8. ADD PILL REMINDER MODAL -->
+    <!-- 8. Hộp thoại thêm lịch nhắc uống thuốc -->
     <div class="lc-modal-backdrop" id="addReminderModal">
         <div class="lc-modal">
             <div class="lc-modal-header">
@@ -942,10 +1057,10 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
         </div>
     </div>
 
-    <!-- TOAST NOTIFICATION -->
+    <!-- Vùng hiển thị thông báo nhanh -->
     <div class="lc-toast" id="lcToast"></div>
 
-    <!-- 9. FOOTER (THANH DONG BRAND) -->
+    <!-- 9. Chân trang thương hiệu Thanh Đồng -->
     <footer class="lc-footer">
         <div class="lc-footer-inner">
             <div class="lc-footer-col">
@@ -988,8 +1103,8 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
         </div>
     </footer>
 
-    <!-- Scripts -->
-    <script src="assets/js/pharmacy-interactions.js"></script>
+    <!-- Các tệp mã JavaScript -->
+    <script src="assets/js/pharmacy-interactions.js?v=20261125"></script>
     <script>
         function toggleRoleDropdown() {
             const dropdown = document.getElementById('roleDropdown');
@@ -1025,7 +1140,7 @@ $pageTitle = 'Tiệm thuốc Thanh Đồng - Chăm sóc sức khỏe tận tâm 
             window.lcApp.closeModal('addReminderModal');
         }
 
-        /* Legacy OTP mock is intentionally disabled.
+        /* Tính năng OTP mô phỏng cũ được chủ động vô hiệu hóa.
         function handleVerifyOtpLegacy() {
             const otp = document.getElementById('otpCodeInput').value;
             if (otp === '888888') {

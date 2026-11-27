@@ -1,33 +1,34 @@
 /**
- * Tiệm thuốc Thanh Đồng - Enterprise Frontend MVC Controller & Interactivity
- * Handles:
- * 1. Smart Drug Search & Autocomplete
- * 2. E2EE Prescription Upload & Live Camera Capture (HTML5 Canvas/Webcam)
- * 3. Pill Reminder Schedule (Sáng - Trưa - Tối) with Adherence Tracking
- * 4. Role Switching (Customer, Pharmacist, Warehouse, Admin)
- * 5. Admin Dashboard (KPI, Medicine Catalog CRUD, User RBAC, Security & Audit Logs)
- * 6. Order Tracking & Management (History, FEFO Batch allocation, Status flow)
- * 7. Live Online Consultation with Pharmacist (Real-time chat simulation)
- * 8. Complete Cart & Multi-channel Checkout (COD, VNPay, MoMo, VietQR)
- * 9. Health Wiki & Drug Knowledge Base
+ * Tiệm thuốc Thanh Đồng - Bộ điều khiển giao diện MVC và xử lý tương tác.
+ * Các chức năng chính:
+ * 1. Tìm kiếm thuốc thông minh và gợi ý kết quả.
+ * 2. Tải đơn thuốc được mã hóa đầu cuối và chụp ảnh bằng camera.
+ * 3. Lịch nhắc uống thuốc buổi sáng, trưa và tối, kèm theo dõi tuân thủ.
+ * 4. Chuyển đổi vai trò khách hàng, dược sĩ, quản lý kho và quản trị viên.
+ * 5. Quản trị chỉ số, danh mục thuốc, phân quyền người dùng và nhật ký bảo mật.
+ * 6. Theo dõi đơn hàng, phân bổ lô theo FEFO và cập nhật trạng thái.
+ * 7. Quản lý giỏ hàng và thanh toán qua COD, VNPay, MoMo hoặc VietQR.
+ * 8. Cung cấp cẩm nang y tế và thông tin về thuốc.
  */
 
 (() => {
     const initialSession = window.PHARMACY_AUTH_SESSION || {};
 
-    // Master State Store
+    // Kho trạng thái dùng chung, được đồng bộ trực tiếp với cơ sở dữ liệu MySQL.
     const state = {
-        role: 'CUSTOMER', // CUSTOMER, PHARMACIST, WAREHOUSE, ADMIN
+        role: initialSession.roles && initialSession.roles[0] ? initialSession.roles[0] : 'CUSTOMER',
         roles: Array.isArray(initialSession.roles) && initialSession.roles.length
             ? initialSession.roles
             : ['CUSTOMER'],
         accessToken: initialSession.accessToken || null,
         fullName: initialSession.fullName || null,
         managedWarehouse: null,
-        activeView: 'home', // home, prescription, reminder, pharmacist-pos, warehouse-fefo, warehouse-manager, admin, orders, chat, cart-view, wiki
-        adminTab: 'kpi', // kpi, medicines, users, warehouses, logs
+        activeView: initialSession.initialView || 'home',
+        adminTab: 'kpi',
         cart: [],
-        prescriptions: [
+        prescriptions: Array.isArray(window.INITIAL_PRESCRIPTIONS) && window.INITIAL_PRESCRIPTIONS.length > 0
+            ? window.INITIAL_PRESCRIPTIONS
+            : [
             {
                 id: 10285,
                 customerName: 'Nguyễn Thị Mai',
@@ -49,7 +50,9 @@
                 cipherHash: '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
             }
         ],
-        reminders: [
+        reminders: Array.isArray(window.INITIAL_REMINDERS) && window.INITIAL_REMINDERS.length > 0
+            ? window.INITIAL_REMINDERS
+            : [
             { id: 1, session: 'MORNING', time: '07:30', name: 'Paracetamol 500mg', dose: '1 viên · Sau khi ăn no', taken: true },
             { id: 2, session: 'MORNING', time: '08:00', name: 'Omeprazole 20mg', dose: '1 viên · Trước ăn 30 phút', taken: false },
             { id: 3, session: 'NOON', time: '12:30', name: 'Amoxicillin 500mg', dose: '1 viên · Sau ăn trưa', taken: false },
@@ -57,7 +60,9 @@
             { id: 5, session: 'EVENING', time: '19:30', name: 'Amoxicillin 500mg', dose: '1 viên · Sau ăn tối', taken: false },
             { id: 6, session: 'EVENING', time: '21:00', name: 'Nước muối sinh lý 0.9%', dose: 'Súc họng 10ml trước khi ngủ', taken: false }
         ],
-        medicines: [
+        medicines: Array.isArray(window.INITIAL_MEDICINES) && window.INITIAL_MEDICINES.length > 0
+            ? window.INITIAL_MEDICINES
+            : [
             { id: 1, name: 'Paracetamol 500mg', ingredient: 'Paracetamol', type: 'OTC', price: 2500, unit: 'viên', desc: 'Hạ sốt, giảm đau nhanh', stock: 84, batch: 'PAR-2406-A', expiry: '15/11/2026', active: true },
             { id: 2, name: 'Vitamin C 1000mg', ingredient: 'Ascorbic acid', type: 'OTC', price: 45000, unit: 'hộp', desc: 'Tăng cường đề kháng', stock: 8, batch: 'VIT-2501-C', expiry: '19/07/2027', active: true },
             { id: 3, name: 'Omeprazole 20mg', ingredient: 'Omeprazole', type: 'OTC', price: 3200, unit: 'viên', desc: 'Giảm tiết axit dạ dày', stock: 156, batch: 'OME-2502-A', expiry: '28/08/2027', active: true },
@@ -67,23 +72,22 @@
             { id: 7, name: 'Panadol Extra Đỏ', ingredient: 'Paracetamol, Caffeine', type: 'OTC', price: 3500, unit: 'viên', desc: 'Giảm đau đầu, đau cơ', stock: 120, batch: 'PAN-2508-C', expiry: '15/09/2027', active: true },
             { id: 8, name: 'Men vi sinh Enterogermina', ingredient: 'Bacillus clausii', type: 'OTC', price: 18000, unit: 'ống', desc: 'Cân bằng hệ vi sinh đường ruột', stock: 65, batch: 'ENT-2510-B', expiry: '20/10/2027', active: true }
         ],
-        users: [
+        users: Array.isArray(window.INITIAL_USERS) && window.INITIAL_USERS.length > 0
+            ? window.INITIAL_USERS
+            : [
             { id: 1, phone: '0901234567', fullName: 'Nguyễn Thị Mai', role: 'CUSTOMER', status: 'ACTIVE', createdAt: '12/10/2026' },
             { id: 2, phone: '0988776655', fullName: 'DS. Nguyễn Minh Long', role: 'PHARMACIST', status: 'ACTIVE', createdAt: '01/05/2025' },
-            { id: 3, phone: '0912334455', fullName: 'Trần Văn Kho', role: 'WAREHOUSE', status: 'ACTIVE', createdAt: '15/08/2025' },
+            { id: 3, phone: '0912334455', fullName: 'Trần Văn Kho', role: 'STAFF', status: 'ACTIVE', createdAt: '15/08/2025' },
             { id: 4, phone: '0909998888', fullName: 'Phạm Thanh Đồng', role: 'ADMIN', status: 'ACTIVE', createdAt: '01/01/2025' },
             { id: 5, phone: '0933445566', fullName: 'Lê Văn An', role: 'CUSTOMER', status: 'LOCKED', createdAt: '20/09/2026' }
         ],
-        orders: [
+        orders: Array.isArray(window.INITIAL_ORDERS) && window.INITIAL_ORDERS.length > 0
+            ? window.INITIAL_ORDERS
+            : [
             { id: 'DH-2026-0848', customerName: 'Trần Thu Hà', phone: '0918223344', items: 'Paracetamol 500mg x 10, Vitamin C x 1', total: 70000, payment: 'VNPAY', status: 'COMPLETED', time: '10:42 Hôm nay', address: '123 Cầu Giấy, Hà Nội' },
             { id: 'DH-2026-0847', customerName: 'Nguyễn Minh', phone: '0977889900', items: 'Omeprazole 20mg x 20', total: 64000, payment: 'MOMO', status: 'DELIVERING', time: '10:28 Hôm nay', address: '45 Lê Duẩn, Đà Nẵng' },
             { id: 'DH-2026-0846', customerName: 'Phạm Lan Anh', phone: '0908776655', items: 'Amoxicillin 500mg x 15 (Đơn thuốc #10284)', total: 27000, payment: 'VIETQR', status: 'CONFIRMED', time: '09:56 Hôm nay', address: '88 Nguyễn Trãi, Q.1, TP.HCM' },
             { id: 'DH-2026-0845', customerName: 'Đỗ Quốc Bảo', phone: '0933112233', items: 'Nước muối sinh lý x 5, Oresol x 10', total: 110000, payment: 'CASH', status: 'PENDING', time: '09:31 Hôm nay', address: 'Nhận tại quầy Tiệm thuốc Thanh Đồng' }
-        ],
-        chatMessages: [
-            { id: 1, sender: 'pharma', name: 'DS. Nguyễn Minh Long', text: 'Xin chào quý khách! Tôi là Dược sĩ chuyên môn tại Tiệm thuốc Thanh Đồng. Tôi có thể hỗ trợ tư vấn thuốc hoặc kiểm tra đơn thuốc giúp quý khách điều gì ạ?', time: '10:00' },
-            { id: 2, sender: 'patient', name: 'Bạn', text: 'Chào dược sĩ, tôi bị sốt 38.5 độ và rát họng, tôi có thể dùng Paracetamol kết hợp súc họng nước muối không?', time: '10:02' },
-            { id: 3, sender: 'pharma', name: 'DS. Nguyễn Minh Long', text: 'Dạ hoàn toàn được ạ. Quý khách uống Paracetamol 500mg 1 viên sau ăn, cách nhau 4-6 tiếng nếu còn sốt. Kết hợp súc họng nước muối sinh lý 0.9% 3-4 lần/ngày. Quý khách uống thêm nhiều nước hoặc Oresol nhé!', time: '10:03' }
         ],
         wikiArticles: [
             { id: 1, title: 'Hướng dẫn sử dụng Paracetamol an toàn, đúng liều lượng', tag: 'Sử dụng thuốc', desc: 'Paracetamol là thuốc giảm đau hạ sốt phổ biến, nhưng dùng quá liều có thể gây độc cho gan. Tìm hiểu liều chuẩn cho người lớn và trẻ nhỏ.', time: '10 phút đọc' },
@@ -91,19 +95,21 @@
             { id: 3, title: 'Nguyên tắc bảo quản thuốc và xuất kho FEFO', tag: 'Kiến thức y khoa', desc: 'Tại sao cần bảo quản thuốc ở nhiệt độ dưới 30 độ C và ý nghĩa sống còn của việc xuất kho lô thuốc theo nguyên tắc First Expired, First Out.', time: '5 phút đọc' },
             { id: 4, title: 'Kháng sinh Amoxicillin: Khi nào cần đơn của bác sĩ?', tag: 'Thuốc kê đơn (Rx)', desc: 'Nguy cơ kháng kháng sinh nếu tự ý mua thuốc điều trị. Những điều bắt buộc bệnh nhân phải tuân thủ.', time: '8 phút đọc' }
         ],
-        auditLogs: [
+        auditLogs: Array.isArray(window.INITIAL_LOGS) && window.INITIAL_LOGS.length > 0
+            ? window.INITIAL_LOGS
+            : [
             { time: '10:45:12', event: 'MÃ HÓA E2EE (AES-256-GCM)', user: 'Khách hàng 0901234567', detail: 'Mã hóa đơn thuốc #10285 với Nonce IV 12B & GCM Tag 128-bit' },
             { time: '10:35:00', event: 'DUYỆT ĐƠN THUỐC', user: 'DS. Nguyễn Minh Long', detail: 'Thẩm định và phê duyệt đơn thuốc điện tử #10284' },
             { time: '10:28:40', event: 'THANH TOÁN MOMO', user: 'Khách hàng 0977889900', detail: 'Giao dịch thành công 64.000 ₫ qua MoMo HMAC-SHA256' },
             { time: '09:15:20', event: 'XUẤT KHO FEFO', user: 'Trần Văn Kho', detail: 'Xuất lô PAR-2406-A (HSD: 15/11/2026) cho đơn DH-2026-0848' },
-            { time: '08:00:10', event: 'ĐĂNG NHẬP OTP', user: 'Khách hàng 0901234567', detail: 'Xác thực OTP thành công, cấp phát JWT Bearer Token' }
+            { time: '08:00:10', event: 'ĐĂNG NHẬP HỆ THỐNG', user: 'Khách hàng 0901234567', detail: 'Xác thực tài khoản thành công qua MySQL' }
         ],
         webcamStream: null
     };
 
     const moneyFormat = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
 
-    // Toast notification
+    // Hiển thị thông báo tạm thời cho người dùng.
     const showToast = (message) => {
         const toast = document.getElementById('lcToast');
         if (!toast) return;
@@ -113,22 +119,79 @@
     };
 
     const apiRequest = async (path, options = {}, includeAuth = true) => {
-        const authActions = {
-            '/auth/login': 'login',
-            '/auth/register': 'register',
-            '/auth/otp/request': 'otp-request',
-            '/auth/otp/verify': 'otp-verify'
-        };
-        const authAction = authActions[path];
-        const requestUrl = authAction
-            ? `pharma-frontend/public/auth_proxy.php?action=${authAction}`
-            : `${window.PHARMACY_API_BASE_URL}${path}`;
+        let requestUrl = path;
+
+        // Gửi yêu cầu đến các API PHP kết nối với MySQL.
+        if (path === '/auth/login') {
+            requestUrl = 'pharma-frontend/public/auth_proxy.php?action=login';
+        } else if (path === '/auth/register') {
+            requestUrl = 'pharma-frontend/public/auth_proxy.php?action=register';
+        } else if (path === '/auth/logout') {
+            requestUrl = '../api/auth.php?action=logout';
+        } else if (path === '/medicines' || path.startsWith('/medicines?')) {
+            requestUrl = '../api/medicines.php' + (path.includes('?') ? '?' + path.split('?')[1] : '');
+        } else if (path === '/inventory') {
+            requestUrl = '../api/inventory.php';
+        } else if (path === '/stock-receipts') {
+            requestUrl = '../api/stock_receipts.php';
+        } else if (path === '/stock-issues') {
+            requestUrl = '../api/stock_issues.php';
+        } else if (path === '/orders') {
+            requestUrl = '../api/orders.php';
+        } else if (path === '/admin/users' || path === '/users') {
+            requestUrl = '../api/users.php';
+        } else if (path.startsWith('/admin/users/')) {
+            const parts = path.replace('/admin/users/', '').split('/');
+            const targetId = parts[0];
+            const subAction = parts[1] || '';
+            requestUrl = `../api/users.php?id=${targetId}&action=${subAction}`;
+        } else if (path === '/prescriptions') {
+            requestUrl = '../api/prescriptions.php';
+        } else if (path === '/reminders') {
+            requestUrl = '../api/reminders.php';
+        } else if (path === '/reports') {
+            requestUrl = '../api/reports.php';
+        } else if (path === '/logs') {
+            requestUrl = '../api/logs.php';
+        } else if (path === '/categories') {
+            requestUrl = '../api/categories.php';
+        } else if (path === '/suppliers') {
+            requestUrl = '../api/suppliers.php';
+        } else if (path === '/warehouses/mine') {
+            requestUrl = '../api/inventory.php?action=warehouse_mine';
+        } else if (path === '/admin/warehouses') {
+            requestUrl = '../api/inventory.php?action=admin_warehouses';
+        } else if (path.startsWith('/admin/warehouses/') && path.endsWith('/manager')) {
+            const warehouseId = path.split('/')[3];
+            requestUrl = `../api/inventory.php?action=warehouse_manager&warehouse_id=${encodeURIComponent(warehouseId)}`;
+        } else if (path.startsWith('/admin/pharmacists')) {
+            const query = path.includes('?') ? '?' + path.split('?')[1] : '';
+            requestUrl = `../api/inventory.php?action=admin_pharmacists&${query.replace(/^\?/, '')}`;
+        } else if (path.startsWith('/warehouses/') && path.endsWith('/inventory')) {
+            const warehouseId = path.split('/')[2];
+            requestUrl = `../api/inventory.php?action=warehouse_inventory&warehouse_id=${encodeURIComponent(warehouseId)}`;
+        } else if (path.startsWith('/warehouses/') && path.endsWith('/inventory-requests')) {
+            const warehouseId = path.split('/')[2];
+            requestUrl = `../api/inventory.php?action=warehouse_inventory_requests&warehouse_id=${encodeURIComponent(warehouseId)}`;
+        } else if (path.includes('/inventory-requests/')) {
+            const parts = path.split('/');
+            const warehouseId = parts[2];
+            const requestId = parts[4];
+            requestUrl = `../api/inventory.php?action=warehouse_review_request&warehouse_id=${encodeURIComponent(warehouseId)}&request_id=${encodeURIComponent(requestId)}`;
+        } else if (path.includes('/thresholds')) {
+            const warehouseId = path.split('/')[2];
+            requestUrl = `../api/inventory.php?action=warehouse_thresholds&warehouse_id=${encodeURIComponent(warehouseId)}`;
+        } else if (!path.startsWith('http') && !path.startsWith('../') && !path.startsWith('pharma-')) {
+            requestUrl = `../api/${path.replace(/^\//, '')}.php`;
+        }
+
+        const isAuthAction = requestUrl.includes('auth_proxy.php');
         const response = await fetch(requestUrl, {
             ...options,
             headers: {
                 Accept: 'application/json',
-                ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-                ...(authAction ? { 'X-CSRF-Token': window.PHARMACY_AUTH_SESSION.csrfToken } : {}),
+                ...(options.body && typeof options.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+                ...(isAuthAction ? { 'X-CSRF-Token': window.PHARMACY_AUTH_SESSION.csrfToken } : {}),
                 ...(includeAuth && state.accessToken ? { Authorization: `Bearer ${state.accessToken}` } : {}),
                 ...options.headers
             }
@@ -181,7 +244,7 @@
         });
     };
 
-    // Navigation / View Switcher
+    // Chuyển đổi giữa các màn hình của ứng dụng.
     const setView = (viewName) => {
         const requiredRole = {
             admin: 'ADMIN',
@@ -205,18 +268,17 @@
             el.classList.toggle('active', el.dataset.view === viewName);
         });
 
-        // Trigger specific renderers
+        // Cập nhật nội dung của màn hình vừa được mở.
         if (viewName === 'admin') renderAdmin();
         if (viewName === 'warehouse-manager') renderManagedWarehouse();
         if (viewName === 'orders') renderOrders('ALL');
-        if (viewName === 'chat') renderChat();
         if (viewName === 'cart-view') renderCartPage();
         if (viewName === 'wiki') renderWiki();
 
         window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
-    // Role Switcher
+    // Cập nhật giao diện theo vai trò người dùng.
     const switchRole = (newRole) => {
         if (!state.roles.includes(newRole)) {
             showToast('Vai trò này chưa được cấp cho tài khoản của bạn.');
@@ -235,7 +297,7 @@
             roleLabel.textContent = roleNames[newRole] || newRole;
         }
 
-        // Show/hide role-specific elements
+        // Chỉ hiển thị các thành phần phù hợp với vai trò.
         document.querySelectorAll('.role-customer').forEach(el => el.style.display = newRole === 'CUSTOMER' ? '' : 'none');
         document.querySelectorAll('.role-pharmacist').forEach(el => {
             el.style.display = state.roles.some((role) => ['SALES_STAFF', 'PHARMACIST'].includes(role)) ? '' : 'none';
@@ -252,7 +314,7 @@
         showToast(`Đã chuyển sang vai trò: ${newRole}`);
     };
 
-    // Fast Smart Search Autocomplete
+    // Gợi ý kết quả khi người dùng tìm kiếm.
     const initSearch = () => {
         const searchInput = document.getElementById('lcSearchInput');
         const dropdown = document.getElementById('lcSearchDropdown');
@@ -299,7 +361,7 @@
         });
     };
 
-    // HTML5 Camera Capture for Prescriptions
+    // Chụp ảnh đơn thuốc bằng camera của trình duyệt.
     const initCamera = () => {
         const video = document.getElementById('cameraVideo');
         const startBtn = document.getElementById('startCameraBtn');
@@ -346,19 +408,19 @@
             startBtn.style.display = 'inline-flex';
             startBtn.innerHTML = '📷 Chụp lại đơn khác';
 
-            // Stop webcam stream
+            // Dừng luồng webcam sau khi hoàn tất chụp ảnh.
             if (state.webcamStream) {
                 state.webcamStream.getTracks().forEach(track => track.stop());
                 state.webcamStream = null;
             }
 
-            // Simulate client-side AES-256-GCM encryption computation
+            // Mô phỏng thao tác mã hóa AES-GCM ở phía trình duyệt.
             triggerClientSideEncryption(photoDataUrl);
             showToast('Đã chụp ảnh đơn thuốc thành công! Mã hóa AES-256-GCM hoàn tất.');
         });
     };
 
-    // Client-side E2EE Simulation for HIPAA / Medical Privacy
+    // Mô phỏng mã hóa đầu cuối phía trình duyệt để bảo vệ dữ liệu đơn thuốc.
     const triggerClientSideEncryption = (data) => {
         const cipherBadge = document.getElementById('encryptionStatusBadge');
         if (!cipherBadge) return;
@@ -379,7 +441,7 @@
         `;
     };
 
-    // Prescription Form Submit Handler
+    // Xử lý việc gửi biểu mẫu đơn thuốc.
     const initPrescriptionForm = () => {
         const form = document.getElementById('prescriptionUploadForm');
         if (!form) return;
@@ -410,7 +472,7 @@
                 cipherHash: 'AES256GCM_' + Math.random().toString(36).substring(2, 15)
             });
 
-            // Log event to Audit
+            // Ghi nhận thao tác vào nhật ký hệ thống.
             state.auditLogs.unshift({
                 time: new Date().toLocaleTimeString('vi-VN'),
                 event: 'TẢI ĐƠN THUỐC MÃ HÓA',
@@ -422,7 +484,7 @@
             renderPharmacistQueue();
             showToast(`Gửi đơn thuốc #${newId} thành công! Dược sĩ Thanh Đồng sẽ liên hệ trong 5 phút.`);
 
-            // Reset form
+            // Xóa dữ liệu biểu mẫu sau khi gửi thành công.
             form.reset();
             const previewImg = document.getElementById('capturedPhotoPreview');
             if (previewImg) previewImg.style.display = 'none';
@@ -431,7 +493,7 @@
         });
     };
 
-    // Render Prescription Tracking List
+    // Hiển thị danh sách theo dõi đơn thuốc.
     const renderPrescriptionList = () => {
         const container = document.getElementById('customerPrescriptionList');
         if (!container) return;
@@ -457,7 +519,7 @@
         `).join('');
     };
 
-    // Render Pharmacist Review Queue
+    // Hiển thị danh sách đơn thuốc chờ dược sĩ thẩm định.
     const renderPharmacistQueue = () => {
         const container = document.getElementById('pharmacistQueueList');
         if (!container) return;
@@ -494,7 +556,7 @@
         `).join('');
     };
 
-    // Pill Reminder Management (Sáng - Trưa - Tối)
+    // Quản lý lịch nhắc uống thuốc theo buổi sáng, trưa và tối.
     const renderReminders = () => {
         const morningEl = document.getElementById('remindersMorning');
         const noonEl = document.getElementById('remindersNoon');
@@ -520,7 +582,7 @@
         noonEl.innerHTML = noon.length ? noon.map(renderCard).join('') : '<small style="color:#94a3b8;">Chưa có lịch buổi trưa</small>';
         eveningEl.innerHTML = evening.length ? evening.map(renderCard).join('') : '<small style="color:#94a3b8;">Chưa có lịch buổi tối</small>';
 
-        // Update Adherence Score
+        // Cập nhật tỷ lệ tuân thủ lịch uống thuốc.
         const total = state.reminders.length;
         const taken = state.reminders.filter(r => r.taken).length;
         const rate = total > 0 ? Math.round((taken / total) * 100) : 100;
@@ -532,7 +594,7 @@
     };
 
     // ==========================================
-    // ADMIN DASHBOARD CONTROLLERS
+    // Các hàm điều khiển bảng quản trị viên.
     // ==========================================
     const renderAdmin = () => {
         const tab = state.adminTab;
@@ -827,7 +889,7 @@
     };
 
     // ==========================================
-    // ORDERS CONTROLLER
+    // Các hàm điều khiển đơn hàng.
     // ==========================================
     const renderOrders = (filter = 'ALL') => {
         const container = document.getElementById('ordersListContainer');
@@ -875,56 +937,7 @@
     };
 
     // ==========================================
-    // LIVE CHAT WITH PHARMACIST
-    // ==========================================
-    const renderChat = () => {
-        const msgsEl = document.getElementById('chatMessagesContainer');
-        if (!msgsEl) return;
-
-        msgsEl.innerHTML = state.chatMessages.map(m => `
-            <div class="lc-msg ${m.sender === 'patient' ? 'lc-msg-out' : 'lc-msg-in'}">
-                <div style="font-size:11px;font-weight:700;margin-bottom:2px;opacity:0.85;">${m.name}</div>
-                <div>${m.text}</div>
-                <div class="lc-msg-time">${m.time}</div>
-            </div>
-        `).join('');
-
-        msgsEl.scrollTop = msgsEl.scrollHeight;
-    };
-
-    const sendChatMessage = (text) => {
-        if (!text || !text.trim()) return;
-        const newMsg = {
-            id: Date.now(),
-            sender: 'patient',
-            name: 'Bạn',
-            text: text.trim(),
-            time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
-        };
-        state.chatMessages.push(newMsg);
-        renderChat();
-
-        // Simulate Pharmacist response after 1.2s
-        setTimeout(() => {
-            const replies = [
-                'Dạ Dược sĩ Thanh Đồng đã nhận được câu hỏi. Quý khách uống thuốc đúng liều sau khi ăn no và nhớ uống đủ 2 lít nước mỗi ngày nhé ạ!',
-                'Dạ trường hợp này quý khách có thể gửi kèm ảnh đơn thuốc để Dược sĩ kiểm tra tương tác thuốc chính xác nhất nhé ạ!',
-                'Dạ Tiệm thuốc Thanh Đồng hiện đang có sẵn sản phẩm này tại kho với hạn sử dụng mới nhất (chuẩn FEFO). Quý khách cần đặt giao trong 2 giờ không ạ?'
-            ];
-            const randomReply = replies[Math.floor(Math.random() * replies.length)];
-            state.chatMessages.push({
-                id: Date.now() + 1,
-                sender: 'pharma',
-                name: 'DS. Nguyễn Minh Long',
-                text: randomReply,
-                time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
-            });
-            renderChat();
-        }, 1200);
-    };
-
-    // ==========================================
-    // CART & CHECKOUT PAGE
+    // Các hàm điều khiển giỏ hàng và thanh toán.
     // ==========================================
     const renderCartPage = () => {
         const container = document.getElementById('cartItemsList');
@@ -980,7 +993,7 @@
     };
 
     // ==========================================
-    // HEALTH WIKI ARTICLES
+    // Nội dung cẩm nang y tế.
     // ==========================================
     const renderWiki = () => {
         const container = document.getElementById('wikiArticlesContainer');
@@ -1047,7 +1060,7 @@
         }
     };
 
-    // Public Window API
+    // Công khai các hàm cần thiết để giao diện gọi từ bên ngoài.
     window.lcApp = {
         setView,
         switchRole,
@@ -1107,12 +1120,79 @@
             state.adminTab = tab;
             renderAdmin();
         },
-        addToCart: (medId) => {
+        openProductDetail: (medId) => {
+            const med = state.medicines.find(item => Number(item.id) === Number(medId));
+            if (!med) return;
+            const modal = document.getElementById('productDetailModal');
+            const body = document.getElementById('productDetailBody');
+            if (!modal || !body) return;
+            const image = med.image
+                ? `<img src="${escapeHtml(med.image)}" alt="${escapeHtml(med.name)}">`
+                : '<div class="lc-product-detail-placeholder">💊</div>';
+            body.innerHTML = `
+                <div class="lc-product-detail-layout">
+                    <div class="lc-product-detail-gallery">
+                        <div class="lc-product-detail-main-image">${image}</div>
+                    </div>
+                    <div class="lc-product-detail-info">
+                        <h2 class="lc-product-detail-name">${escapeHtml(med.name)}</h2>
+                        <div class="lc-product-detail-meta">${med.type === 'Rx' ? 'Thuốc kê đơn (Rx)' : 'Không kê đơn (OTC)'}</div>
+                        <div class="lc-product-detail-price">${moneyFormat.format(Number(med.price) || 0)} <small>/ ${escapeHtml(med.unit || 'sản phẩm')}</small></div>
+                        <div class="lc-product-detail-row">
+                            <label>Chọn số lượng</label>
+                            <div class="lc-product-detail-quantity">
+                                <button type="button" data-detail-qty="-1" aria-label="Giảm số lượng">−</button>
+                                <span id="productDetailQuantity">1</span>
+                                <button type="button" data-detail-qty="1" aria-label="Tăng số lượng">+</button>
+                            </div>
+                        </div>
+                        <div class="lc-product-detail-actions">
+                            ${med.type === 'Rx'
+                                ? '<button type="button" class="lc-btn-primary" id="detailPrimaryAction" style="justify-content:center;">📋 Gửi đơn thuốc</button>'
+                                : '<button type="button" class="lc-btn-primary" id="detailPrimaryAction" style="justify-content:center;">＋ Thêm vào giỏ</button>'}
+                            <button type="button" class="lc-btn-outline" id="detailFindStore" style="justify-content:center;">Tìm nhà thuốc</button>
+                        </div>
+                        <div class="lc-product-detail-description">
+                            <strong>Mô tả sản phẩm</strong>
+                            <p>${escapeHtml(med.desc || 'Thông tin chi tiết đang được cập nhật từ nhà thuốc.')}</p>
+                            <div class="lc-product-detail-specs">
+                                <span>Thành phần</span><span>${escapeHtml(med.ingredient || 'Đang cập nhật')}${med.strength ? ` · ${escapeHtml(med.strength)}` : ''}</span>
+                                <span>Quy cách</span><span>${escapeHtml(med.unit || 'Đang cập nhật')}</span>
+                                <span>Mã lô</span><span>${escapeHtml(med.batch || 'Đang cập nhật')}</span>
+                                <span>Hạn sử dụng</span><span>${escapeHtml(med.expiry || 'Đang cập nhật')}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>`;
+            body.querySelectorAll('[data-detail-qty]').forEach((button) => {
+                button.addEventListener('click', () => {
+                    const quantityEl = document.getElementById('productDetailQuantity');
+                    const nextQuantity = Math.max(1, (Number(quantityEl.textContent) || 1) + Number(button.dataset.detailQty));
+                    quantityEl.textContent = String(nextQuantity);
+                });
+            });
+            document.getElementById('detailPrimaryAction').addEventListener('click', () => {
+                if (med.type === 'Rx') {
+                    window.lcApp.closeModal('productDetailModal');
+                    window.lcApp.setView('prescription');
+                    return;
+                }
+                const quantity = Number(document.getElementById('productDetailQuantity').textContent) || 1;
+                window.lcApp.addToCart(Number(med.id), quantity);
+                window.lcApp.closeModal('productDetailModal');
+            });
+            document.getElementById('detailFindStore').addEventListener('click', () => {
+                showToast('Hiện sản phẩm có thể mua tại tiệm thuốc Thanh Đồng.');
+            });
+            modal.classList.add('show');
+        },
+        addToCart: (medId, quantity = 1) => {
             const med = state.medicines.find(m => m.id === medId);
             if (!med) return;
+            quantity = Math.max(1, Number(quantity) || 1);
             const existing = state.cart.find(c => c.id === medId);
-            if (existing) existing.quantity++;
-            else state.cart.push({ ...med, quantity: 1 });
+            if (existing) existing.quantity += quantity;
+            else state.cart.push({ ...med, quantity });
 
             const countEl = document.getElementById('cartBadgeCount');
             if (countEl) {
@@ -1145,7 +1225,7 @@
             renderCartPage();
             showToast('Đã xóa thuốc khỏi giỏ hàng.');
         },
-        checkoutCart: () => {
+        checkoutCart: async () => {
             if (state.cart.length === 0) {
                 alert('Giỏ hàng trống!');
                 return;
@@ -1153,37 +1233,67 @@
             const subtotal = state.cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
             const shipping = subtotal >= 150000 ? 0 : 25000;
             const total = subtotal + shipping;
+            const address = document.getElementById('checkoutAddress')?.value || 'Nhận tại quầy hoặc giao hỏa tốc 2 giờ';
+            const selectedMethod = document.querySelector('input[name="cartPaymentMethod"]:checked')?.value || 'CASH';
 
-            const newOrderId = 'DH-2026-' + Math.floor(1000 + Math.random() * 9000);
-            state.orders.unshift({
-                id: newOrderId,
-                customerName: 'Khách hàng (Đặt online)',
-                phone: '0901234567',
-                items: state.cart.map(c => `${c.name} x ${c.quantity}`).join(', '),
-                total: total,
-                payment: 'CHỜ CHỌN',
-                status: 'CONFIRMED',
-                time: 'Vừa xong',
-                address: 'Giao hàng tận nơi 2 giờ'
-            });
+            try {
+                const res = await apiRequest('/orders', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        items: state.cart.map(c => ({ id: c.id, quantity: c.quantity, price: c.price })),
+                        shipping_address: address,
+                        payment_method: selectedMethod,
+                        customer_name: state.fullName || 'Khách hàng',
+                    })
+                });
+                const orderCode = (res && res.orderCode) ? res.orderCode : ('DH-' + Date.now().toString().slice(-6));
+                const methodLabels = {
+                    CASH: 'Tiền mặt',
+                    VIETQR: 'VietQR MB Bank',
+                    VNPAY: 'VNPay',
+                    MOMO: 'MoMo'
+                };
 
-            state.cart = [];
-            const countEl = document.getElementById('cartBadgeCount');
-            if (countEl) countEl.textContent = 0;
-            renderCartPage();
+                state.orders.unshift({
+                    id: orderCode,
+                    customerName: state.fullName || 'Khách hàng',
+                    phone: '0901234567',
+                    items: state.cart.map(c => `${c.name} x ${c.quantity}`).join(', '),
+                    total: total,
+                    payment: methodLabels[selectedMethod] || selectedMethod,
+                    status: selectedMethod === 'CASH' ? 'PENDING' : 'COMPLETED',
+                    time: 'Vừa xong',
+                    address: address
+                });
 
-            showToast(`Đặt hàng #${newOrderId} thành công!`);
-            window.lcApp.openPaymentModal('VNPay', total);
+                state.cart = [];
+                const countEl = document.getElementById('cartBadgeCount');
+                if (countEl) countEl.textContent = 0;
+                renderCartPage();
+
+                showToast(`Đặt hàng #${orderCode} thành công!`);
+                window.lcApp.openPaymentModal(selectedMethod, total, orderCode);
+            } catch (err) {
+                showToast('Lỗi đặt hàng: ' + err.message);
+            }
         },
-        toggleReminder: (id) => {
+        toggleReminder: async (id) => {
             const reminder = state.reminders.find(r => r.id === id);
             if (reminder) {
                 reminder.taken = !reminder.taken;
                 renderReminders();
+                try {
+                    await apiRequest('/reminders', {
+                        method: 'PUT',
+                        body: JSON.stringify({ id, taken: reminder.taken ? 1 : 0 })
+                    });
+                } catch (err) {
+                    console.error('Reminder update error:', err);
+                }
                 showToast(reminder.taken ? `Đã uống thuốc "${reminder.name}"!` : `Đã bỏ chọn "${reminder.name}".`);
             }
         },
-        approvePrescription: (id) => {
+        approvePrescription: async (id) => {
             const p = state.prescriptions.find(x => x.id === id);
             if (p) {
                 p.status = 'APPROVED';
@@ -1192,26 +1302,47 @@
                 state.auditLogs.unshift({
                     time: new Date().toLocaleTimeString('vi-VN'),
                     event: 'PHÊ DUYỆT ĐƠN THUỐC',
-                    user: 'DS. Nguyễn Minh Long',
-                    detail: `Duyệt đơn thuốc #${id} và đẩy sang hệ thống bán hàng POS`
+                    user: state.fullName || 'Dược sĩ thẩm định',
+                    detail: `Duyệt đơn thuốc #${id} và lưu vào MySQL`
                 });
+                try {
+                    await apiRequest('/prescriptions', {
+                        method: 'PUT',
+                        body: JSON.stringify({ id, status: 'APPROVED' })
+                    });
+                } catch (err) {
+                    console.error('Prescription review error:', err);
+                }
                 showToast(`Đã thẩm định thành công đơn thuốc #${id}!`);
             }
         },
-        rejectPrescription: (id) => {
+        rejectPrescription: async (id) => {
             const p = state.prescriptions.find(x => x.id === id);
             if (p) {
                 p.status = 'REJECTED';
                 renderPrescriptionList();
                 renderPharmacistQueue();
+                try {
+                    await apiRequest('/prescriptions', {
+                        method: 'PUT',
+                        body: JSON.stringify({ id, status: 'REJECTED' })
+                    });
+                } catch (err) {
+                    console.error('Prescription review error:', err);
+                }
                 showToast(`Đã từ chối đơn thuốc #${id}.`);
             }
         },
-        deleteMedicine: (id) => {
-            if (confirm('Bạn có chắc chắn muốn xóa thuốc này khỏi danh mục?')) {
-                state.medicines = state.medicines.filter(m => m.id !== id);
-                renderAdminMedicines();
-                showToast('Đã xóa thuốc khỏi danh mục.');
+        deleteMedicine: async (id) => {
+            if (confirm('Bạn có chắc chắn muốn ngừng kinh doanh thuốc này?')) {
+                try {
+                    await apiRequest('/medicines?id=' + id, { method: 'DELETE' });
+                    state.medicines = state.medicines.filter(m => m.id !== id);
+                    renderAdminMedicines();
+                    showToast('Đã cập nhật trạng thái thuốc.');
+                } catch (err) {
+                    showToast('Lỗi: ' + err.message);
+                }
             }
         },
         toggleMedicineActive: (id) => {
@@ -1222,11 +1353,16 @@
                 showToast(m.active ? `Đã mở bán lại: ${m.name}` : `Đã tạm dừng kinh doanh: ${m.name}`);
             }
         },
-        toggleUserStatus: (id) => {
+        toggleUserStatus: async (id) => {
             const u = state.users.find(x => x.id === id);
             if (u) {
                 u.status = u.status === 'ACTIVE' ? 'LOCKED' : 'ACTIVE';
                 renderAdminUsers();
+                try {
+                    await apiRequest(`/admin/users/${id}/status`, { method: 'PATCH' });
+                } catch (err) {
+                    console.error('User status error:', err);
+                }
                 showToast(`Đã cập nhật trạng thái tài khoản #${id}: ${u.status}`);
             }
         },
@@ -1250,88 +1386,181 @@
             if (!o) return;
             alert(`--- HÓA ĐƠN BÁN THUỐC TIỆM THUỐC THANH ĐỒNG ---\nMã hóa đơn: ${o.id}\nKhách hàng: ${o.customerName}\nSản phẩm: ${o.items}\nTổng tiền: ${moneyFormat.format(o.total)}\nThanh toán: ${o.payment}\nThời gian: ${o.time}\nCảm ơn quý khách đã tin tưởng Tiệm thuốc Thanh Đồng!`);
         },
-        sendChat: () => {
-            const input = document.getElementById('chatInputMessage');
-            if (input) {
-                sendChatMessage(input.value);
-                input.value = '';
-            }
-        },
-        quickAsk: (text) => {
-            sendChatMessage(text);
-        },
         openAddMedicineModal: () => {
             const modal = document.getElementById('addMedicineModal');
             if (modal) modal.classList.add('show');
         },
-        saveNewMedicine: (e) => {
+        saveNewMedicine: async (e) => {
             e.preventDefault();
-            const name = document.getElementById('newMedName').value;
-            const ingredient = document.getElementById('newMedIngredient').value;
+            const name = document.getElementById('newMedName').value.trim();
+            const ingredient = document.getElementById('newMedIngredient').value.trim();
             const price = parseInt(document.getElementById('newMedPrice').value, 10);
-            const unit = document.getElementById('newMedUnit').value;
+            const unit = document.getElementById('newMedUnit').value.trim();
             const type = document.getElementById('newMedType').value;
             const stock = parseInt(document.getElementById('newMedStock').value, 10);
-            const batch = document.getElementById('newMedBatch').value;
-            const expiry = document.getElementById('newMedExpiry').value;
+            const batch = document.getElementById('newMedBatch').value.trim();
+            const expiry = document.getElementById('newMedExpiry').value.trim();
 
-            const newId = state.medicines.length + 1;
-            state.medicines.unshift({
-                id: newId,
-                name,
-                ingredient,
-                price,
-                unit,
-                type,
-                desc: 'Mặt hàng bổ sung mới',
-                stock,
-                batch,
-                expiry,
-                active: true
-            });
-
-            renderAdminMedicines();
-            window.lcApp.closeModal('addMedicineModal');
-            showToast(`Đã thêm thành công thuốc mới: ${name}!`);
+            try {
+                const res = await apiRequest('/medicines', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        name, active_ingredient: ingredient, price, unit, type,
+                        stock, batch_number: batch, expiry_date: expiry
+                    })
+                });
+                const newId = (res && res.medicineId) ? res.medicineId : (state.medicines.length + 1);
+                state.medicines.unshift({
+                    id: newId,
+                    name,
+                    ingredient,
+                    price,
+                    unit,
+                    type,
+                    desc: 'Mặt hàng bổ sung mới',
+                    stock,
+                    batch,
+                    expiry,
+                    active: true
+                });
+                renderAdminMedicines();
+                window.lcApp.closeModal('addMedicineModal');
+                showToast(`Đã thêm thành công thuốc mới: ${name}!`);
+            } catch (err) {
+                showToast('Lỗi lưu thuốc: ' + err.message);
+            }
         },
-        openPaymentModal: (method, amount) => {
+        openPaymentModal: (method, amount, orderCode) => {
             const modal = document.getElementById('paymentModal');
             const modalTitle = document.getElementById('paymentModalTitle');
             const modalBody = document.getElementById('paymentModalBody');
             if (!modal || !modalTitle || !modalBody) return;
 
-            modalTitle.textContent = `Thanh toán qua ${method}`;
-            if (method === 'VNPay') {
+            const code = orderCode || ('DH-' + Math.floor(100000 + Math.random() * 900000));
+            const payAmount = Number(amount) || 119000;
+            const payMethod = String(method || 'CASH').toUpperCase();
+
+            if (payMethod === 'CASH') {
+                modalTitle.textContent = '💵 Thanh toán bằng tiền mặt';
+                modalBody.innerHTML = `
+                    <div style="text-align:center;padding:12px;">
+                        <div style="width:64px;height:64px;line-height:64px;font-size:32px;background:#dcfce7;color:#16a34a;border-radius:50%;margin:0 auto 14px;">💵</div>
+                        <h4 style="font-size:17px;font-weight:800;color:#0f172a;margin-bottom:6px;">Xác nhận thanh toán tiền mặt</h4>
+                        <p style="font-size:13px;color:#64748b;margin-bottom:16px;">Áp dụng thu tiền khi nhận hàng (COD) hoặc thanh toán trực tiếp tại quầy thuốc.</p>
+
+                        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;text-align:left;font-size:13px;margin-bottom:16px;">
+                            <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
+                                <span style="color:#64748b;">Mã đơn hàng:</span>
+                                <strong style="font-family:monospace;color:#1250dc;">${code}</strong>
+                            </div>
+                            <div style="display:flex;justify-content:space-between;margin-bottom:12px;border-bottom:1px dashed #cbd5e1;padding-bottom:10px;">
+                                <span style="color:#64748b;">Tổng tiền phải thanh toán:</span>
+                                <strong style="font-size:18px;color:#dc2626;">${moneyFormat.format(payAmount)}</strong>
+                            </div>
+                            <div style="margin-bottom:8px;">
+                                <label style="font-size:12px;font-weight:700;display:block;margin-bottom:6px;color:#334155;">Tiền khách đưa (₫):</label>
+                                <input type="number" id="cashGivenInput" value="${payAmount}" step="1000" style="width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:15px;font-weight:700;" oninput="
+                                    const given = Number(this.value) || 0;
+                                    const change = given - ${payAmount};
+                                    const changeEl = document.getElementById('cashChangeOutput');
+                                    if (changeEl) {
+                                        changeEl.textContent = (change >= 0 ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(change) : 'Chưa đủ tiền');
+                                        changeEl.style.color = (change >= 0 ? '#16a34a' : '#dc2626');
+                                    }
+                                ">
+                            </div>
+                            <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;">
+                                <span style="color:#64748b;">Tiền thừa trả khách:</span>
+                                <strong id="cashChangeOutput" style="font-size:16px;color:#16a34a;">0 ₫</strong>
+                            </div>
+                        </div>
+
+                        <div style="display:flex;gap:10px;">
+                            <button class="lc-btn-primary" style="flex:1;justify-content:center;padding:12px;font-size:14px;" onclick="
+                                alert('Xác nhận thanh toán tiền mặt cho đơn hàng ' + '${code}' + ' thành công! Cảm ơn quý khách.');
+                                document.getElementById('paymentModal').classList.remove('show');
+                            ">
+                                ✓ Xác nhận thu tiền mặt
+                            </button>
+                            <button class="lc-btn-outline" style="padding:12px;" onclick="document.getElementById('paymentModal').classList.remove('show');">
+                                Đóng
+                            </button>
+                        </div>
+                    </div>
+                `;
+            } else if (payMethod === 'VIETQR') {
+                modalTitle.textContent = '📱 Thanh toán điện tử qua mã VietQR';
+                modalBody.innerHTML = `
+                    <div style="text-align:center;padding:8px 12px;">
+                        <p style="font-size:13px;color:#64748b;margin-bottom:12px;">Quét mã QR bằng ứng dụng ngân hàng bất kỳ để chuyển khoản tự động 24/7</p>
+
+                        <div style="display:inline-block;padding:10px;background:#fff;border-radius:16px;border:2px solid #e2e8f0;box-shadow:0 10px 25px rgba(0,0,0,0.1);margin-bottom:14px;max-width:280px;width:100%;">
+                            <img src="img/vietqr-payment.jpg" alt="Mã VietQR thanh toán Tiệm thuốc Thanh Đồng" style="width:100%;height:auto;border-radius:10px;display:block;margin:0 auto;" onerror="this.onerror=null;this.src='img/qr-thanhtoan.jpg';" />
+                        </div>
+
+                        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 16px;text-align:left;font-size:13px;line-height:1.8;margin-bottom:16px;">
+                            <div style="display:flex;justify-content:space-between;border-bottom:1px dashed #e2e8f0;padding-bottom:4px;margin-bottom:4px;">
+                                <span style="color:#64748b;">Ngân hàng thụ hưởng:</span>
+                                <strong style="color:#1250dc;">MB Bank (Ngân hàng Quân Đội)</strong>
+                            </div>
+                            <div style="display:flex;justify-content:space-between;border-bottom:1px dashed #e2e8f0;padding-bottom:4px;margin-bottom:4px;">
+                                <span style="color:#64748b;">Chủ tài khoản:</span>
+                                <strong style="color:#0f172a;">DOAN THANH DONG</strong>
+                            </div>
+                            <div style="display:flex;justify-content:space-between;border-bottom:1px dashed #e2e8f0;padding-bottom:4px;margin-bottom:4px;">
+                                <span style="color:#64748b;">Số tài khoản:</span>
+                                <strong style="color:#e11d48;font-size:15px;letter-spacing:0.5px;">0374960748</strong>
+                            </div>
+                            <div style="display:flex;justify-content:space-between;border-bottom:1px dashed #e2e8f0;padding-bottom:4px;margin-bottom:4px;">
+                                <span style="color:#64748b;">Số tiền thanh toán:</span>
+                                <strong style="color:#16a34a;font-size:16px;">${moneyFormat.format(payAmount)}</strong>
+                            </div>
+                            <div style="display:flex;justify-content:space-between;">
+                                <span style="color:#64748b;">Nội dung chuyển khoản:</span>
+                                <strong style="color:#0f172a;font-family:monospace;background:#e2e8f0;padding:2px 8px;border-radius:4px;">${code}</strong>
+                            </div>
+                        </div>
+
+                        <div style="display:flex;gap:10px;">
+                            <button class="lc-btn-primary" style="flex:1;justify-content:center;padding:12px;font-size:14px;" onclick="
+                                alert('Cảm ơn bạn! Hệ thống đã ghi nhận yêu cầu chuyển khoản cho đơn hàng ' + '${code}' + '. Dược sĩ sẽ kiểm tra và xác nhận trong 5 phút.');
+                                document.getElementById('paymentModal').classList.remove('show');
+                            ">
+                                ✓ Tôi đã chuyển khoản thành công
+                            </button>
+                            <button class="lc-btn-outline" style="padding:12px;" onclick="document.getElementById('paymentModal').classList.remove('show');">
+                                Đóng
+                            </button>
+                        </div>
+                    </div>
+                `;
+            } else if (payMethod === 'VNPAY') {
+                modalTitle.textContent = '🏦 Thanh toán qua VNPay';
                 modalBody.innerHTML = `
                     <div style="text-align:center;padding:16px;">
-                        <div style="font-size:36px;color:#0052cc;margin-bottom:8px;">🏦 VNPay Sandbox</div>
-                        <p style="font-size:13px;color:#64748b;margin-bottom:16px;">Cổng thanh toán điện tử chuẩn mã hóa HMAC-SHA512 an toàn.</p>
-                        <div style="background:#f1f5f9;padding:12px;border-radius:8px;font-size:14px;font-weight:700;margin-bottom:16px;">
-                            Số tiền thanh toán: ${moneyFormat.format(amount || 245000)}
+                        <div style="font-size:36px;color:#0052cc;margin-bottom:8px;">🏦 VNPay Gateway</div>
+                        <p style="font-size:13px;color:#64748b;margin-bottom:16px;">Cổng thanh toán điện tử chuẩn mã hóa HMAC-SHA512 an toàn bảo mật.</p>
+                        <div style="background:#f1f5f9;padding:14px;border-radius:8px;font-size:14px;font-weight:700;margin-bottom:16px;">
+                            <div>Mã đơn: <span style="color:#1250dc;">${code}</span></div>
+                            <div style="margin-top:6px;">Số tiền: <span style="color:#dc2626;font-size:17px;">${moneyFormat.format(payAmount)}</span></div>
                         </div>
-                        <button class="lc-btn-primary" style="width:100%;justify-content:center;" onclick="alert('Đã kết nối VNPay Gateway thành công!'); document.getElementById('paymentModal').classList.remove('show');">
+                        <button class="lc-btn-primary" style="width:100%;justify-content:center;padding:12px;" onclick="alert('Đã kết nối VNPay Gateway thành công cho đơn ${code}!'); document.getElementById('paymentModal').classList.remove('show');">
                             Xác nhận thanh toán VNPay
                         </button>
                     </div>
                 `;
-            } else if (method === 'VietQR') {
+            } else if (payMethod === 'MOMO') {
+                modalTitle.textContent = '👛 Thanh toán qua Ví MoMo';
                 modalBody.innerHTML = `
                     <div style="text-align:center;padding:16px;">
-                        <h4 style="color:#1e293b;margin-bottom:8px;">Quét mã VietQR Napas 247</h4>
-                        <img src="https://img.vietqr.io/image/MB-0888999888-compact2.png?amount=${amount||245000}&addInfo=DH${Date.now()}&accountName=TIEM+THUOC+THANH+DONG" alt="VietQR" style="max-width:240px;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.1);margin-bottom:12px;" />
-                        <div style="font-size:12px;color:#64748b;">Tự động nhận diện và chuyển khoản nhanh 24/7 không cần nhập thông tin.</div>
-                    </div>
-                `;
-            } else if (method === 'MoMo') {
-                modalBody.innerHTML = `
-                    <div style="text-align:center;padding:16px;">
-                        <div style="font-size:36px;color:#a50064;margin-bottom:8px;">👛 Ví MoMo</div>
+                        <div style="font-size:36px;color:#a50064;margin-bottom:8px;">👛 Ví Điện Tử MoMo</div>
                         <p style="font-size:13px;color:#64748b;margin-bottom:16px;">Mã QR MoMo chuẩn HMAC-SHA256 kết nối API đối tác Tiệm thuốc Thanh Đồng.</p>
-                        <div style="background:#fdf2f8;padding:12px;border-radius:8px;font-size:14px;font-weight:700;color:#9d174d;margin-bottom:16px;">
-                            Số tiền: ${moneyFormat.format(amount || 245000)}
+                        <div style="background:#fdf2f8;padding:14px;border-radius:8px;font-size:14px;font-weight:700;color:#9d174d;margin-bottom:16px;">
+                            <div>Mã đơn: <span>${code}</span></div>
+                            <div style="margin-top:6px;">Số tiền: <span style="font-size:17px;">${moneyFormat.format(payAmount)}</span></div>
                         </div>
-                        <button class="lc-btn-primary" style="background:#a50064;color:#fff;width:100%;justify-content:center;" onclick="alert('Thanh toán MoMo thành công!'); document.getElementById('paymentModal').classList.remove('show');">
-                            Mở ứng dụng MoMo
+                        <button class="lc-btn-primary" style="background:#a50064;color:#fff;width:100%;justify-content:center;padding:12px;" onclick="alert('Thanh toán MoMo thành công cho đơn ${code}!'); document.getElementById('paymentModal').classList.remove('show');">
+                            Mở ứng dụng MoMo thanh toán
                         </button>
                     </div>
                 `;
@@ -1344,7 +1573,7 @@
         }
     };
 
-    // Initialize all components on DOM ready
+    // Khởi tạo các thành phần sau khi tài liệu HTML được tải xong.
     document.addEventListener('DOMContentLoaded', async () => {
         if (state.accessToken) {
             await applyAuthenticatedSession({

@@ -35,7 +35,7 @@ body {
     -webkit-font-smoothing: antialiased;
 }
 
-/* TOP UTILITY BAR */
+/* Thanh tiện ích phía trên */
 .lc-topbar {
     background: #0B369B;
     color: #FFFFFF;
@@ -77,7 +77,7 @@ body {
 }
 .lc-role-pill:hover { transform: scale(1.03); }
 
-/* MAIN HEADER */
+/* Phần đầu trang chính */
 .lc-header {
     background: linear-gradient(135deg, var(--lc-blue) 0%, var(--lc-blue-dark) 100%);
     color: #FFFFFF;
@@ -119,7 +119,7 @@ body {
 .lc-brand-title { font-size: 20px; font-weight: 800; letter-spacing: -0.5px; }
 .lc-brand-title span { color: var(--lc-yellow); }
 
-/* SEARCH BAR */
+/* Thanh tìm kiếm */
 .lc-search-wrap {
     flex: 1;
     position: relative;
@@ -155,7 +155,7 @@ body {
 }
 .lc-search-btn:hover { background: var(--lc-blue-dark); }
 
-/* SEARCH SUGGESTIONS DROPDOWN */
+/* Danh sách gợi ý tìm kiếm */
 .lc-search-dropdown {
     position: absolute;
     top: calc(100% + 8px);
@@ -188,7 +188,7 @@ body {
 .lc-suggest-item strong { font-size: 14px; color: var(--lc-blue); }
 .lc-suggest-item small { color: var(--lc-text-muted); font-size: 12px; }
 
-/* HEADER ACTIONS */
+/* Các nút thao tác trên đầu trang */
 .lc-actions {
     display: flex;
     align-items: center;
@@ -234,7 +234,7 @@ body {
     margin-left: -2px;
 }
 
-/* NAVIGATION TABS / CATEGORIES */
+/* Thẻ điều hướng và danh mục */
 .lc-nav {
     background: #FFFFFF;
     border-bottom: 1px solid var(--lc-border);
@@ -269,7 +269,7 @@ body {
     font-weight: 700;
 }
 
-/* MAIN CONTENT AREA */
+/* Khu vực nội dung chính */
 .lc-container {
     max-width: 1280px;
     margin: 24px auto;
@@ -277,7 +277,7 @@ body {
     min-height: calc(100vh - 280px);
 }
 
-/* HERO BANNER - LONG CHAU STYLE */
+/* Biểu ngữ nổi bật theo phong cách Long Châu */
 .lc-hero-banner {
     background: linear-gradient(105deg, #0937A0 0%, #1250DC 60%, #3B75FF 100%);
     border-radius: var(--radius-lg);
@@ -349,7 +349,7 @@ body {
 }
 .lc-btn-outline:hover { background: rgba(255,255,255,0.25); }
 
-/* GRID SECTIONS */
+/* Các khu vực dạng lưới */
 .lc-section-header {
     display: flex;
     justify-content: space-between;
@@ -372,7 +372,7 @@ body {
     border-radius: 2px;
 }
 
-/* PRODUCT CARD (LONG CHAU STYLE) */
+/* Thẻ sản phẩm theo phong cách Long Châu */
 .lc-product-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -389,6 +389,38 @@ body {
     position: relative;
     transition: all 0.25s;
 }
+.lc-product-card[role="button"] { cursor: pointer; }
+.lc-product-detail-modal {
+    background: #FFFFFF;
+    border-radius: 14px;
+    width: min(1120px, 94vw);
+    max-height: 92vh;
+    overflow-y: auto;
+    box-shadow: 0 18px 50px rgba(15,23,42,.22);
+    position: relative;
+}
+.lc-product-detail-close { position: absolute; top: 10px; right: 14px; z-index: 2; }
+.lc-product-detail-layout { display: grid; grid-template-columns: 42% 58%; min-height: 520px; }
+.lc-product-detail-gallery { padding: 34px; border-right: 1px solid var(--lc-border); background: #fff; }
+.lc-product-detail-main-image { height: 390px; display: flex; align-items: center; justify-content: center; background: #F8FAFC; border-radius: 12px; }
+.lc-product-detail-main-image img { width: 90%; height: 90%; object-fit: contain; }
+.lc-product-detail-placeholder { font-size: 100px; }
+.lc-product-detail-info { padding: 34px 38px 28px; }
+.lc-product-detail-name { max-width: 700px; font-size: 24px; line-height: 1.35; color: #1e293b; margin-bottom: 8px; }
+.lc-product-detail-meta { color: #64748b; font-size: 12px; margin-bottom: 12px; }
+.lc-product-detail-price { color: var(--lc-blue); font-size: 30px; font-weight: 800; margin: 12px 0 18px; }
+.lc-product-detail-price small { color: #64748b; font-size: 13px; font-weight: 600; }
+.lc-product-detail-row { display: flex; align-items: center; gap: 12px; margin: 12px 0; }
+.lc-product-detail-row label { min-width: 110px; color: #475569; font-size: 13px; }
+.lc-product-detail-quantity { display: flex; align-items: center; border: 1px solid #CBD5E1; border-radius: 999px; overflow: hidden; }
+.lc-product-detail-quantity button { width: 34px; height: 34px; border: none; background: #fff; color: var(--lc-blue); cursor: pointer; font-size: 18px; }
+.lc-product-detail-quantity span { min-width: 42px; text-align: center; font-weight: 700; }
+.lc-product-detail-actions { display: grid; grid-template-columns: 1.2fr 1fr; gap: 10px; margin-top: 18px; }
+.lc-product-detail-description { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--lc-border); color: #334155; font-size: 13px; }
+.lc-product-detail-description strong { display: block; color: #1e293b; margin-bottom: 8px; }
+.lc-product-detail-specs { display: grid; grid-template-columns: 130px 1fr; gap: 8px 12px; margin-top: 14px; font-size: 12px; }
+.lc-product-detail-specs span:nth-child(odd) { color: #64748b; }
+.lc-product-detail-specs span:nth-child(even) { color: #1e293b; }
 .lc-product-card:hover {
     box-shadow: var(--shadow-md);
     border-color: var(--lc-blue);
@@ -468,7 +500,7 @@ body {
     color: #FFFFFF;
 }
 
-/* SCREEN 2: PRESCRIPTION UPLOAD & CAMERA CAPTURE */
+/* Màn hình 2: Tải đơn thuốc lên và chụp ảnh bằng camera */
 .lc-upload-layout {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -506,7 +538,7 @@ body {
     margin-bottom: 12px;
 }
 
-/* E2EE ENCRYPTION BADGE */
+/* Nhãn thông báo mã hóa đầu cuối */
 .lc-e2ee-badge {
     background: #F0FDF4;
     border: 1px solid #BBF7D0;
@@ -521,7 +553,7 @@ body {
 }
 .lc-e2ee-badge strong { font-weight: 700; }
 
-/* SCREEN 3: PILL REMINDER (SÁNG - TRƯA - TỐI) */
+/* Màn hình 3: Nhắc uống thuốc buổi sáng, trưa và tối */
 .lc-reminder-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -591,7 +623,7 @@ body {
     color: #FFFFFF;
 }
 
-/* ADHERENCE PROGRESS */
+/* Tiến độ tuân thủ lịch uống thuốc */
 .lc-adherence-card {
     background: linear-gradient(135deg, #1E40AF 0%, #3B82F6 100%);
     border-radius: var(--radius-lg);
@@ -620,7 +652,7 @@ body {
     transition: width 0.4s ease;
 }
 
-/* POS & WAREHOUSE SCREENS */
+/* Màn hình bán hàng và quản lý kho */
 .lc-pos-layout {
     display: grid;
     grid-template-columns: 2fr 1fr;
@@ -636,7 +668,7 @@ body {
     flex-direction: column;
 }
 
-/* MODAL & TOAST */
+/* Hộp thoại và thông báo */
 .lc-modal-backdrop {
     position: fixed;
     inset: 0;
@@ -692,7 +724,7 @@ body {
     to { opacity: 1; transform: translateY(0); }
 }
 
-/* FOOTER */
+/* Chân trang */
 .lc-footer {
     background: #082668;
     color: #FFFFFF;
@@ -720,7 +752,7 @@ body {
     opacity: 0.7;
 }
 
-/* RESPONSIVE */
+/* Giao diện thích ứng với kích thước màn hình */
 @media (max-width: 900px) {
     .lc-reminder-grid { grid-template-columns: 1fr; }
     .lc-upload-layout { grid-template-columns: 1fr; }
@@ -729,10 +761,10 @@ body {
 }
 
 /* ========================================================
-   ADMIN DASHBOARD, CHAT, ORDERS, CART & HEALTH WIKI
+   BẢNG QUẢN TRỊ, ĐƠN HÀNG, GIỎ HÀNG VÀ CẨM NANG Y TẾ
    ======================================================== */
 
-/* KPI STATS CARDS */
+/* Thẻ chỉ số hiệu quả hoạt động */
 .lc-kpi-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -769,7 +801,7 @@ body {
 .lc-trend-up { color: var(--lc-green); }
 .lc-trend-down { color: var(--lc-red); }
 
-/* ADMIN TABS & SUB-NAV */
+/* Thẻ và điều hướng phụ trong trang quản trị */
 .lc-subnav {
     display: flex;
     gap: 8px;
@@ -793,7 +825,7 @@ body {
     border-bottom-color: var(--lc-blue);
 }
 
-/* DATA TABLE */
+/* Bảng dữ liệu */
 .lc-data-table {
     width: 100%;
     border-collapse: collapse;
@@ -821,7 +853,7 @@ body {
     background: #F8FAFC;
 }
 
-/* STATUS BADGES */
+/* Nhãn trạng thái */
 .lc-badge {
     padding: 4px 10px;
     border-radius: var(--radius-full);
@@ -836,7 +868,7 @@ body {
 .lc-badge-danger { background: #FEE2E2; color: #991B1B; }
 .lc-badge-info { background: #E0F2FE; color: #075985; }
 
-/* ACTION BUTTONS */
+/* Các nút thao tác */
 .lc-btn-sm {
     padding: 6px 12px;
     border-radius: var(--radius-sm);
@@ -851,125 +883,7 @@ body {
 .lc-btn-success { background: #DCFCE7; color: #16A34A; border: 1px solid #BBF7D0; }
 .lc-btn-success:hover { background: #16A34A; color: #FFFFFF; }
 
-/* CHAT CONSULTATION LAYOUT */
-.lc-chat-layout {
-    display: grid;
-    grid-template-columns: 280px 1fr;
-    gap: 20px;
-    background: #FFFFFF;
-    border-radius: var(--radius-lg);
-    border: 1px solid var(--lc-border);
-    height: 600px;
-    overflow: hidden;
-    box-shadow: var(--shadow-sm);
-}
-.lc-chat-sidebar {
-    border-right: 1px solid var(--lc-border);
-    padding: 16px;
-    overflow-y: auto;
-    background: #F8FAFC;
-}
-.lc-chat-contact {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    margin-bottom: 6px;
-    transition: background 0.15s;
-}
-.lc-chat-contact:hover, .lc-chat-contact.active {
-    background: #EEF3FF;
-}
-.lc-chat-avatar {
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    background: var(--lc-blue);
-    color: #FFFFFF;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 700;
-    font-size: 14px;
-    flex-shrink: 0;
-}
-.lc-chat-main {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-}
-.lc-chat-header {
-    padding: 16px 20px;
-    border-bottom: 1px solid var(--lc-border);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    background: #FFFFFF;
-}
-.lc-chat-messages {
-    flex: 1;
-    padding: 20px;
-    overflow-y: auto;
-    background: #F4F6FB;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-}
-.lc-msg {
-    max-width: 68%;
-    padding: 12px 16px;
-    border-radius: 16px;
-    font-size: 13px;
-    line-height: 1.5;
-}
-.lc-msg-in {
-    align-self: flex-start;
-    background: #FFFFFF;
-    color: var(--lc-text);
-    border: 1px solid var(--lc-border);
-    border-bottom-left-radius: 4px;
-}
-.lc-msg-out {
-    align-self: flex-end;
-    background: var(--lc-blue);
-    color: #FFFFFF;
-    border-bottom-right-radius: 4px;
-}
-.lc-msg-time {
-    font-size: 10px;
-    opacity: 0.7;
-    margin-top: 4px;
-    text-align: right;
-}
-.lc-chat-footer {
-    padding: 14px 20px;
-    background: #FFFFFF;
-    border-top: 1px solid var(--lc-border);
-    display: flex;
-    gap: 12px;
-}
-.lc-chat-input {
-    flex: 1;
-    padding: 10px 16px;
-    border: 1px solid var(--lc-border);
-    border-radius: var(--radius-full);
-    outline: none;
-    font-size: 13px;
-}
-.lc-chat-send {
-    background: var(--lc-blue);
-    color: #FFFFFF;
-    border: none;
-    border-radius: var(--radius-full);
-    padding: 10px 20px;
-    font-weight: 700;
-    cursor: pointer;
-    font-size: 13px;
-}
-
-/* HEALTH WIKI ARTICLES */
+/* Bài viết trong cẩm nang y tế */
 .lc-wiki-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -1021,7 +935,7 @@ body {
     line-height: 1.5;
 }
 
-/* CART PAGE */
+/* Trang giỏ hàng */
 .lc-cart-container {
     display: grid;
     grid-template-columns: 2fr 1fr;

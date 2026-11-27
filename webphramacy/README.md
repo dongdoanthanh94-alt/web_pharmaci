@@ -1,102 +1,152 @@
-# PharmaCare Pharmacy Management
+# Hệ thống quản lý nhà thuốc PharmaCare
 
-This workspace contains the existing MediCare dashboard and the requested separated application layout:
+Kho mã nguồn này gồm giao diện MediCare hiện có và ứng dụng được tách thành các phần:
 
-- `pharma-backend/` — Java 25 (LTS), Spring Boot 3.5, PostgreSQL, Flyway, Redis configuration, Spring Security and JWT.
-- `pharma-frontend/` — PHP frontend configuration, session-backed API client, public entry points, shared templates and Tailwind build setup.
-- `assets/` and `index.php` — existing dashboard kept in place for backwards compatibility.
+- `pharma-backend/` — API Java 25, Spring Boot 3.5, MySQL/MariaDB, Flyway, Redis, Spring Security và JWT.
+- `pharma-frontend/` — giao diện PHP, cấu hình gọi API, các trang công khai, mẫu giao diện dùng chung và cấu hình Tailwind CSS.
+- `assets/` và `index.php` — bảng điều khiển MediCare hiện có, được giữ lại để tương thích ngược.
 
-## Backend
+## Cấu trúc dự án
 
-Requirements: JDK 25 (LTS), Maven 3.9+, PostgreSQL, and Redis.
-
-### Create the PostgreSQL database
-
-Open PowerShell in `webphramacy/pharma-backend` and create the database role and database using a PostgreSQL superuser:
-
-```powershell
-psql -U postgres -f .\database\create_database.sql
+```text
+webphramacy/
+├── HUONG_DAN_CHAY.md                 # Hướng dẫn chạy bằng XAMPP và phpMyAdmin
+├── README.md                         # Tài liệu backend và frontend
+├── run_web.bat                       # Mở XAMPP Control Panel và trang web
+├── index.php                         # Điểm vào bảng điều khiển hiện có
+├── assets/
+│   ├── css/                          # CSS của bảng điều khiển hiện có
+│   └── js/                           # JavaScript của bảng điều khiển hiện có
+├── pharma-backend/
+│   ├── pom.xml                       # Cấu hình Maven và các thư viện Java
+│   ├── database/
+│   │   └── create_database.sql       # Tạo database MySQL/MariaDB
+│   └── src/
+│       ├── main/
+│       │   ├── java/com/pharmacare/
+│       │   │   ├── config/           # Cấu hình ứng dụng
+│       │   │   ├── controller/       # Các REST API
+│       │   │   ├── dto/              # Đối tượng request/response
+│       │   │   ├── entity/           # Entity ánh xạ dữ liệu
+│       │   │   ├── exception/        # Xử lý lỗi
+│       │   │   ├── repository/       # Truy cập dữ liệu
+│       │   │   ├── security/         # Xác thực và phân quyền
+│       │   │   └── service/          # Nghiệp vụ ứng dụng
+│       │   └── resources/
+│       │       ├── application.yml   # Cấu hình ứng dụng
+│       │       └── db/migration/     # Migration Flyway V1–V4
+│       └── test/                     # Kiểm thử backend
+└── pharma-frontend/
+    ├── package.json                  # Lệnh và thư viện Tailwind CSS
+    ├── tailwind.config.js            # Cấu hình Tailwind CSS
+    ├── config/                       # Cấu hình API, xác thực và database
+    ├── img/                          # Hình ảnh sản phẩm
+    ├── public/                       # Document root dành cho PHP
+    │   ├── admin/                    # Trang quản trị
+    │   ├── pos/                      # Trang bán hàng tại quầy
+    │   ├── assets/                   # CSS và JavaScript của giao diện mới
+    │   └── *.php                     # Đăng nhập, đăng ký, kho, đơn hàng, báo cáo...
+    └── templates/                    # Header, footer và sidebar dùng chung
 ```
 
-The script securely prompts for the `pharmacare` user's password, creates the role/database if missing, and updates the role password if it already exists. If you use the default local password configured in `application.yml`, enter `pharmacare`; for anything beyond local development, choose a strong password and provide it using `DATABASE_PASSWORD`.
+`pharma-backend` và `pharma-frontend` là ứng dụng tách riêng. Khi cấu hình máy chủ PHP cho giao diện mới, dùng `pharma-frontend/public` làm document root. Thư mục `target/` (nếu được tạo sau khi build backend) chỉ chứa sản phẩm build, không phải mã nguồn chính.
 
-On first API startup, Flyway automatically creates the tables and inserts the demo catalog/accounts:
+## Backend Java
 
-- `users` stores customer, staff, and admin account details.
-- `roles` and `user_roles` store role assignments (`CUSTOMER`, `SALES_STAFF`, `ADMIN`, plus existing pharmacy/warehouse roles).
-- `medicines` stores product details and `batches` stores stock/expiry by lot.
+### Yêu cầu
 
-The schema and seed data are defined in `src/main/resources/db/migration/V1__init_schema.sql` through `V4__email_login_and_demo_catalog.sql`. Do not run those Flyway migration files manually.
+- JDK 25 (LTS)
+- Maven 3.9 trở lên
+- MySQL/MariaDB (XAMPP MySQL)
+- Redis
 
-Set environment variables before starting the API if you use credentials other than the local defaults:
+### Tạo database MySQL/MariaDB
+
+Trong XAMPP Control Panel, khởi động MySQL; mở phpMyAdmin tại `http://localhost/phpmyadmin`, chọn **Import**, rồi nhập `database/create_database.sql`:
+
+Script tạo database `pharmacare` với mã hóa `utf8mb4`. Cấu hình XAMPP mới thường dùng user `root` không có mật khẩu; nếu MySQL của bạn đã đặt mật khẩu, khai báo qua `DATABASE_PASSWORD`.
+
+Khi API khởi động lần đầu, Flyway tự động tạo bảng và thêm dữ liệu mẫu:
+
+- `users` lưu thông tin khách hàng, nhân viên và quản trị viên.
+- `roles` và `user_roles` lưu vai trò (`CUSTOMER`, `SALES_STAFF`, `ADMIN` cùng các vai trò nhà thuốc/kho hiện có).
+- `medicines` lưu thông tin thuốc; `batches` lưu tồn kho và hạn dùng theo lô.
+
+Schema và dữ liệu mẫu MySQL được định nghĩa trong `src/main/resources/db/migration/mysql/V1__init_schema.sql` đến `V4__email_login_and_demo_catalog.sql`. **Không chạy thủ công** các migration Flyway này. Các migration PostgreSQL cũ ở `src/main/resources/db/migration/` không được cấu hình chạy.
+
+Nếu dùng thông tin kết nối khác giá trị mặc định cục bộ, hãy đặt biến môi trường trước khi chạy API:
 
 ```powershell
-$env:DATABASE_URL = "jdbc:postgresql://localhost:5432/pharmacare"
-$env:DATABASE_USERNAME = "pharmacare"
-$env:DATABASE_PASSWORD = "<the-password-entered-for-the-database-role>"
-$env:JWT_SECRET = "<base64-encoded-random-secret-of-at-least-32-bytes>"
-$env:APP_ENCRYPTION_MASTER_KEY = "<base64-encoded-random-32-byte-key>"
+$env:DATABASE_URL = "jdbc:mysql://localhost:3306/pharmacare?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Ho_Chi_Minh"
+$env:DATABASE_USERNAME = "root"
+$env:DATABASE_PASSWORD = ""
+$env:JWT_SECRET = "<bí-mật-base64-ngẫu-nhiên-ít-nhất-32-byte>"
+$env:APP_ENCRYPTION_MASTER_KEY = "<khóa-base64-ngẫu-nhiên-32-byte>"
 ```
 
-Generate a local JWT signing secret with:
+Có thể tạo khóa ký JWT dùng cục bộ bằng PowerShell:
 
 ```powershell
- $bytes = [byte[]]::new(32)
- [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
- [Convert]::ToBase64String($bytes)
+$bytes = [byte[]]::new(32)
+[Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+[Convert]::ToBase64String($bytes)
 ```
 
-Then start the API from `pharma-backend/`; Flyway will create the application tables on startup:
+Khởi chạy API từ thư mục `pharma-backend`; Flyway sẽ tạo các bảng ứng dụng khi ứng dụng khởi động:
 
 ```powershell
 mvn spring-boot:run
 ```
 
-Generate both secrets using a cryptographically secure random generator, and retain the same `APP_ENCRYPTION_MASTER_KEY` between restarts; changing or losing it makes previously encrypted prescription data unreadable. Keep secrets out of source control.
+Tạo cả hai khóa bằng bộ sinh số ngẫu nhiên an toàn về mật mã. Giữ nguyên `APP_ENCRYPTION_MASTER_KEY` qua các lần khởi động; nếu thay đổi hoặc làm mất khóa, dữ liệu đơn thuốc đã mã hóa trước đó sẽ không thể đọc được. Không đưa bí mật vào hệ thống quản lý mã nguồn.
 
-Flyway creates the initial schema on startup. Swagger UI is available at `/swagger-ui.html`.
+Flyway tạo schema ban đầu khi khởi động. Sau khi API chạy, làm mới phpMyAdmin và mở database `pharmacare` để xem dữ liệu. Giao diện Swagger UI có tại `/swagger-ui.html`.
 
-Implemented API examples:
+PHP dùng chung database MySQL; helper PDO tại `pharma-frontend/config/database.php` đọc cấu hình `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USERNAME` và `MYSQL_PASSWORD`. Phần giao diện hiện gọi dữ liệu qua API Java.
 
-- `GET /api/medicines/barcode/{barcode}` and `POST /api/medicines/barcode/scan`
-- `GET /api/inventory/batches` (FEFO ordered)
+> Chuyển kết nối không tự di chuyển các bản ghi đang có trong PostgreSQL hoặc SQL Server. Hãy sao lưu và xuất/nhập dữ liệu riêng nếu cần giữ dữ liệu cũ. Các script trong `SQLserver/` và migration PostgreSQL được giữ lại nhưng không còn là cấu hình chạy mặc định.
+
+### API hiện có
+
+- `GET /api/medicines/barcode/{barcode}` và `POST /api/medicines/barcode/scan`
+- `GET /api/inventory/batches` (sắp xếp theo FEFO)
 - `GET /api/inventory/medicines/{medicineId}/batches`
 - `POST /api/inventory/receipts`
-- `POST /api/pos/orders` (creates the order, allocates batches FEFO, and decrements inventory in one transaction)
+- `POST /api/pos/orders` (tạo đơn, phân bổ lô theo FEFO và trừ tồn kho trong cùng một transaction)
 
-The JWT bearer filter validates signed access tokens. Demo catalog rows are inserted by Flyway and are for local development only. SMS delivery, refresh-token persistence, payment-provider settlement, prescription object storage, and reminder notifications need provider-specific configuration and are not represented as working integrations yet. POS checkout requires an authenticated SALES_STAFF, PHARMACIST, or ADMIN JWT. Do not deploy this starter until those flows and operational secrets are configured.
+Bộ lọc JWT xác thực access token đã ký. Flyway thêm danh mục demo chỉ dành cho phát triển cục bộ. Gửi SMS, lưu trữ refresh token, đối soát thanh toán với nhà cung cấp, lưu file đơn thuốc và gửi thông báo nhắc uống thuốc hiện cần cấu hình tích hợp với nhà cung cấp; chưa được triển khai như các tích hợp hoạt động hoàn chỉnh. POS yêu cầu JWT đã xác thực với vai trò `SALES_STAFF`, `PHARMACIST` hoặc `ADMIN`. Không triển khai ứng dụng này ra môi trường thật trước khi cấu hình các luồng tích hợp và bí mật vận hành cần thiết.
 
-## Registration and warehouse management
+## Đăng ký tài khoản và quản lý kho
 
-- Public registration at `POST /api/auth/register` creates CUSTOMER accounts only; the server rejects requests that try to select another role. Phone numbers are validated as Vietnamese mobile numbers, unique in the database, and passwords are stored using BCrypt.
-- An Admin creates active sales accounts at `POST /api/admin/staff`. The request has no role field; the endpoint assigns `SALES_STAFF` server-side and requires an ADMIN JWT.
-- Admins list, edit, lock/unlock, and delete accounts through `/api/admin/users`; editing is `PUT /api/admin/users/{id}`, status changes use `PATCH /api/admin/users/{id}/status`, and deletion uses `DELETE /api/admin/users/{id}`. Accounts with related records cannot be deleted until those references are resolved.
-- `POST /api/auth/login` returns a JWT with role codes. The API restricts `/api/admin/**` to ADMIN, `/api/pos/**` to SALES_STAFF/PHARMACIST/ADMIN, and reminder access to the authenticated customer's own account.
-- An Admin can list/create warehouses at `GET/POST /api/admin/warehouses`, search active approved pharmacists at `GET /api/admin/pharmacists?phone=...`, and assign/replace a manager at `PUT /api/admin/warehouses/{id}/manager` with `{"phone":"0912345678"}`.
-- A manager can view only their assigned warehouse at `GET /api/warehouses/mine` and `GET /api/warehouses/{id}/inventory`. They can configure minimum stock thresholds, review pending receipt/issue/disposal requests, and see near-expiry or low-stock alerts.
-- Create an operation request with `POST /api/warehouses/{id}/inventory-requests`; use type `RECEIPT` with medicine/batch/expiry details, or `ISSUE`/`DISPOSAL` with a `batchId`. The assigned pharmacist approves/rejects it with `PUT /api/warehouses/{id}/inventory-requests/{requestId}`. Stock is changed only after approval; expired batches cannot be issued and only expired batches can be disposed.
+- Đăng ký công khai tại `POST /api/auth/register` chỉ tạo tài khoản `CUSTOMER`; máy chủ từ chối yêu cầu tự chọn vai trò khác. Số điện thoại được kiểm tra theo định dạng di động Việt Nam và tính duy nhất trong database; mật khẩu được lưu bằng BCrypt.
+- Quản trị viên tạo tài khoản nhân viên bán hàng đang hoạt động qua `POST /api/admin/staff`. Request không nhận trường vai trò; endpoint tự gán `SALES_STAFF` và yêu cầu JWT `ADMIN`.
+- Quản trị viên có thể liệt kê, sửa, khóa/mở khóa và xóa tài khoản qua `/api/admin/users`. Sửa tài khoản dùng `PUT /api/admin/users/{id}`, đổi trạng thái dùng `PATCH /api/admin/users/{id}/status`, xóa dùng `DELETE /api/admin/users/{id}`. Không thể xóa tài khoản còn bản ghi liên quan cho đến khi xử lý các tham chiếu đó.
+- `POST /api/auth/login` trả về JWT chứa mã vai trò. API giới hạn `/api/admin/**` cho `ADMIN`, `/api/pos/**` cho `SALES_STAFF`/`PHARMACIST`/`ADMIN`, và chỉ cho phép người dùng đã xác thực truy cập nhắc uống thuốc của chính họ.
+- Quản trị viên có thể xem/tạo kho tại `GET/POST /api/admin/warehouses`, tìm dược sĩ đã được duyệt và đang hoạt động qua `GET /api/admin/pharmacists?phone=...`, và phân công/thay quản lý kho bằng `PUT /api/admin/warehouses/{id}/manager` với nội dung `{"phone":"0912345678"}`.
+- Quản lý kho chỉ xem được kho được giao qua `GET /api/warehouses/mine` và `GET /api/warehouses/{id}/inventory`. Họ có thể cấu hình ngưỡng tồn tối thiểu, duyệt yêu cầu nhập/xuất/tiêu hủy đang chờ, và xem cảnh báo sắp hết hạn hoặc tồn kho thấp.
+- Tạo yêu cầu nghiệp vụ bằng `POST /api/warehouses/{id}/inventory-requests`: dùng loại `RECEIPT` với thông tin thuốc/lô/hạn sử dụng, hoặc `ISSUE`/`DISPOSAL` với `batchId`. Dược sĩ được phân công duyệt hoặc từ chối bằng `PUT /api/warehouses/{id}/inventory-requests/{requestId}`. Tồn kho chỉ thay đổi sau khi được duyệt; không thể xuất lô đã hết hạn và chỉ có thể tiêu hủy lô đã hết hạn.
 
-For local OTP testing only, set `APP_AUTH_EXPOSE_OTP=true`; the API then returns a development OTP. The default is disabled. Connect a real SMS provider before using OTP sign-in outside local development. To bootstrap the first Admin, promote a trusted, verified account directly in the database; never expose an Admin role in public registration.
+Chỉ dùng `APP_AUTH_EXPOSE_OTP=true` để thử OTP cục bộ; khi bật, API trả OTP phát triển. Mặc định tính năng này bị tắt. Hãy tích hợp nhà cung cấp SMS thực trước khi dùng đăng nhập OTP ngoài môi trường cục bộ. Để khởi tạo quản trị viên đầu tiên, gán quyền trực tiếp trong database cho một tài khoản đáng tin cậy đã xác minh; tuyệt đối không cho phép đăng ký công khai với vai trò Admin.
 
-Example bootstrap SQL (replace the phone with a trusted, already registered account):
+Ví dụ SQL khởi tạo quyền Admin (thay số điện thoại bằng tài khoản đáng tin cậy đã đăng ký):
 
 ```sql
 UPDATE users SET status = 'ACTIVE' WHERE phone = '0912345678';
 INSERT INTO user_roles (user_id, role_id)
 SELECT u.id, r.id FROM users u CROSS JOIN roles r
 WHERE u.phone = '0912345678' AND r.code = 'ADMIN'
-ON CONFLICT DO NOTHING;
+ON DUPLICATE KEY UPDATE user_id = VALUES(user_id);
 ```
 
-## PHP frontend
+## Giao diện PHP
 
-The existing frontend is plain PHP (not a Laravel application). Use `pharma-frontend/public` as the PHP document root. Configure `BACKEND_API_URL` to the Spring API URL. PHP cURL is required by `config/api_client.php`; PHP keeps the JWT and roles in an HttpOnly, SameSite session and forwards authorized requests to Spring.
+Frontend hiện tại dùng PHP thuần, không phải ứng dụng Laravel. Dùng `pharma-frontend/public` làm document root của máy chủ PHP. Cấu hình `BACKEND_API_URL` trỏ đến URL của Spring API. `config/api_client.php` yêu cầu PHP cURL; PHP lưu JWT và vai trò trong session `HttpOnly`, `SameSite`, sau đó chuyển tiếp request được ủy quyền đến Spring.
 
-- `public/login.php` and the dashboard login form call the PHP BFF, which stores the API token and routes ADMIN to `public/admin/dashboard.php`, SALES_STAFF to `public/pos/dashboard.php`, and CUSTOMER to the store homepage.
-- `public/register.php` and the public signup form always send CUSTOMER registration. Staff accounts are created in the Admin dashboard with `public/admin/staff.php`; the matching API endpoint remains the authorization boundary.
-- Role guards protect the PHP Admin, POS, inventory, reports, prescription, and reminder entry points. The Java API must remain the source of authorization truth; hiding or showing frontend controls is not a security boundary.
+- `public/login.php` và biểu mẫu đăng nhập trên dashboard gọi PHP BFF. BFF lưu API token và chuyển `ADMIN` đến `public/admin/dashboard.php`, `SALES_STAFF` đến `public/pos/dashboard.php`, `CUSTOMER` đến trang chủ cửa hàng.
+- `public/register.php` và biểu mẫu đăng ký công khai luôn gửi yêu cầu tạo tài khoản `CUSTOMER`. Tài khoản nhân viên được tạo từ dashboard Admin qua `public/admin/staff.php`; endpoint API tương ứng vẫn là nơi thực thi quyền hạn.
+- Các bộ kiểm tra vai trò bảo vệ các trang Admin, POS, kho, báo cáo, đơn thuốc và nhắc uống thuốc của PHP. Java API phải tiếp tục là nguồn xác thực quyền hạn chính; việc ẩn/hiện điều khiển trên frontend không phải ranh giới bảo mật.
 
-Tailwind assets can be built from `pharma-frontend/`:
+Có thể build tài nguyên Tailwind từ `pharma-frontend/`:
 
 ```powershell
 Set-Location .\pharma-frontend
@@ -104,16 +154,16 @@ npm install
 npm run build:css
 ```
 
-For the separated PHP frontend, start the server from the project root:
+Để chạy riêng giao diện PHP mới, khởi động máy chủ từ thư mục dự án:
 
 ```powershell
 php -S localhost:8000 -t .\pharma-frontend\public
 ```
 
-The existing styled MediCare dashboard remains available from the workspace root with:
+Bảng điều khiển MediCare đã được tạo kiểu hiện có vẫn có thể chạy từ thư mục gốc workspace:
 
 ```powershell
 php -S localhost:8000 -t .
 ```
 
-The new public entry points keep navigation URLs available. The operational dashboard still uses sample data until its screens are switched to authenticated API-backed rendering.
+Các trang public mới giữ cho các URL điều hướng hoạt động. Dashboard vận hành vẫn dùng dữ liệu mẫu cho đến khi các màn hình được chuyển sang lấy dữ liệu đã xác thực từ API.
